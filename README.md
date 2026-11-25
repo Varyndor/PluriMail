@@ -1,10 +1,20 @@
 # PluriMail
 
-`v0.0.10` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md)
+`v0.0.10` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
 
-**Kısa cevap:** PluriMail, Rust ile yazılmış, tek çalıştırılabilir dosya olarak dağıtılan, kendi sunucunuzda çalışan ücretsiz ve açık kaynaklı bir web posta istemcisidir. Mevcut IMAP/SMTP hesaplarını tek tarayıcıda okur, arar ve gönderir. Posta sunucusu değildir; mektupları barındırmaz.
+> **Kısa cevap:** PluriMail, Rust ile yazılmış, tek çalıştırılabilir dosya olarak dağıtılan, kendi sunucunuzda çalışan ücretsiz ve açık kaynaklı bir web posta istemcisidir. Mevcut IMAP/SMTP hesaplarını tek tarayıcıda okur, arar ve gönderir. Posta sunucusu değildir; mektupları barındırmaz.
 
-[Sistem](#sistem) · [Özellikler](#özellikler) · [Çalışma biçimi](#çalışma-biçimi) · [Gerekenler](#gerekenler) · [Linux kurulumu](#linux-kurulumu) · [HTTPS](#https-ile-dış-erişim) · [Posta hesabı ekleme](#posta-hesabı-ekleme) · [Güvenlik ve gizlilik](#güvenlik-ve-gizlilik) · [Yedekleme ve yükseltme](#yedekleme-ve-yükseltme)
+| Bölüm | Ne var? |
+| --- | --- |
+| [Sistem](#sistem) | Ne olduğu, hangi bileşenlerle çalıştığı ve sınırlar |
+| [Özellikler](#özellikler) | Ortak gelen kutusu, klasörler, arama, yazma ve gönderim |
+| [Çalışma biçimi](#çalışma-biçimi) | IMAP eşitleme, PostgreSQL ve SMTP kuyruğu |
+| [Gerekenler](#gerekenler) | Hazır paket ve kaynak derleme gereksinimleri |
+| [Linux kurulumu](#linux-kurulumu) | Veritabanı, ayar, systemd ve ilk giriş |
+| [HTTPS](#https-ile-dış-erişim) | Ters vekil ve sertifika |
+| [Posta hesabı ekleme](#posta-hesabı-ekleme) | Parola ve OAuth bağlantıları |
+| [Güvenlik ve gizlilik](#güvenlik-ve-gizlilik) | Şifreleme, oturum ve veri yeri |
+| [Yedekleme ve yükseltme](#yedekleme-ve-yükseltme) | Yedek, geri dönüş ve sürüm geçişi |
 
 ## Sistem
 
@@ -60,7 +70,13 @@ Paket adları ve PostgreSQL’i başlatma yöntemi dağıtımınıza göre deği
 
 ### Hazır Linux paketi kullanacaksanız
 
-[Sürüm sayfasında](https://github.com/Varyndor/PluriMail/releases) sisteminize uygun bir Linux paketi varsa açın ve paketin dizinine geçin. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
+[Sürüm sayfasında](https://github.com/Varyndor/PluriMail/releases) sisteminize uygun bir Linux paketi varsa arşivi ve `.sha256` dosyasını aynı dizine alın. Özeti doğrulayıp paketi açın. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
+
+```bash
+sha256sum --check PluriMail-v0.0.10-linux-x86_64.tar.gz.sha256
+tar -xzf PluriMail-v0.0.10-linux-x86_64.tar.gz
+cd PluriMail-v0.0.10-linux-x86_64
+```
 
 ```bash
 sudo install -m 0755 plurimail /usr/local/bin/plurimail
@@ -198,6 +214,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/hazir
 
 İlk yerel girişi tamamladıktan sonra erişimi internete açabilirsiniz. Aşağıdaki örnekte `posta.ornek.com` geçen her yere kendi alan adınızı yazın. DNS’te `A` kaydını sunucunun IPv4 adresine yönlendirin. Örneği IPv4 ile kullanacaksanız alan adında eski bir `AAAA` kaydı kalmamalı. Sunucu veya barındırma panelindeki güvenlik duvarında TCP `80` ve `443` erişilebilir olmalı. PostgreSQL’in `5432` ve PluriMail’in `8787` bağlantı noktalarını yerel erişime ayırın. [Let’s Encrypt HTTP-01 doğrulaması](https://letsencrypt.org/docs/challenge-types/#http-01-challenge) · [Let’s Encrypt ve IPv6](https://letsencrypt.org/docs/ipv6-support/)
 
+<details>
+<summary>Nginx ve Certbot örneği — genişletmek için tıklayın</summary>
+
 Bu örnek için Nginx ve Certbot’u paket yöneticinizle kurun ve Nginx’i başlatın. Örnekte Nginx, `/etc/nginx/conf.d/*.conf` dosyalarını `http` bloğu içinde okuyor. Dağıtımınız başka bir dizin kullanıyorsa aşağıdaki dosyayı Nginx’in okuduğu dizine kaydedin. İlk yapılandırma sertifika doğrulama dosyalarını sunar.
 
 ```bash
@@ -274,6 +293,8 @@ sudo certbot renew --dry-run
 
 Certbot paketiniz `certbot.timer` sağlıyorsa `sudo systemctl enable --now certbot.timer` ile etkinleştirin. Başka bir zamanlayıcı kullanıyorsanız `certbot renew` komutunu düzenli çalıştırın. Yukarıdaki betik sertifika yenilendiğinde Nginx’i yeniden yükler. Son olarak `https://posta.ornek.com/` üzerinden giriş yapın ve `/hazir` yolunun `204` verdiğini kontrol edin. [Certbot sertifika yenilemesi](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)
 
+</details>
+
 ## Posta hesabı ekleme
 
 **Hesap ekle** ekranına tam e-posta adresinizi yazın ve **Sunucuları bul** düğmesine basın. Sağlayıcı uygulama parolası istiyorsa o parolayı kullanın. Otomatik bulunan ayarlar eksikse **Gelişmiş sunucu ayarları** bölümüne sağlayıcınızın IMAP ve SMTP bilgilerini girin. Yalnız okumak istediğiniz hesaplarda **Yalnızca posta al** seçeneğini kullanabilirsiniz. Sunucunuzun DNS’e, HTTPS’e ve sağlayıcının IMAP ile SMTP bağlantı noktalarına çıkabilmesi gerekir.
@@ -299,6 +320,17 @@ Yönlendirilmiş postayı ilgili adresten yanıtlamak için **Ayarlar → Gönde
 - `/hazir` ilk giriş parolasını oluşturmadan önce `503` verir. Sonrasında da `503` görürseniz `sudo journalctl -u plurimail -n 50 --no-pager` ile veritabanı bağlantısını, şema kurulumunu ve `key` dosyasının okunabildiğini kontrol edin.
 - Nginx `502` döndürüyorsa sunucuda `curl -I http://127.0.0.1:8787/hazir` ve `sudo systemctl status plurimail` ile uygulamanın çalıştığını kontrol edin.
 - Hesap bağlıyken Gelen Kutusu boş görünüyorsa klasör eşlemesine bakın. Posta sunucusu kimlik doğrulamayı reddediyorsa adresi, uygulama parolası gerekip gerekmediğini ve sağlayıcıdaki IMAP/SMTP izinlerini kontrol edin.
+
+## Güvenlik ve gizlilik
+
+| Konu | PluriMail’deki uygulama |
+| --- | --- |
+| Giriş parolası | Argon2id ile özetlenir. |
+| Posta parolaları ve OAuth sırları | Uygulama anahtarıyla AES-256-GCM kullanılarak şifrelenir. |
+| Oturum | 12 saat geçerlidir; kayıt süreç belleğinde tutulur. |
+| Uzak görseller | İlk okumada kapalıdır; yalnızca açık ileti için yüklenir. |
+| Posta verisi | Bağlı hesaplar, klasörler, künyeler, gövdeler ve arama metni kurulumun PostgreSQL veritabanındadır. Mektup sağlayıcıda kalır. |
+| Yedek | PostgreSQL dökümü, anahtar, varsa kasa/OAuth ayarı ve kuyruk dosyaları birlikte saklanır. |
 
 ## Yedekleme ve yükseltme
 
