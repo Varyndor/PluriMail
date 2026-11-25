@@ -2,9 +2,41 @@
 
 `v0.0.10` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md)
 
-PluriMail, birden fazla posta hesabını kendi sunucunuzda tek ekrandan yönetmenizi sağlayan bir web posta istemcisidir. İletileri IMAP ile okur, SMTP ile gönderir. Mevcut Gmail, Outlook, Yandex veya başka bir IMAP/SMTP hesabınızı bağlayabilirsiniz.
+**Kısa cevap:** PluriMail, Rust ile yazılmış, tek çalıştırılabilir dosya olarak dağıtılan, kendi sunucunuzda çalışan ücretsiz ve açık kaynaklı bir web posta istemcisidir. Mevcut IMAP/SMTP hesaplarını tek tarayıcıda okur, arar ve gönderir. Posta sunucusu değildir; mektupları barındırmaz.
 
-[Gerekenler](#gerekenler) · [Linux kurulumu](#linux-kurulumu) · [HTTPS](#https-ile-dış-erişim) · [Posta hesabı ekleme](#posta-hesabı-ekleme) · [Yedekleme ve yükseltme](#yedekleme-ve-yükseltme)
+[Sistem](#sistem) · [Özellikler](#özellikler) · [Çalışma biçimi](#çalışma-biçimi) · [Gerekenler](#gerekenler) · [Linux kurulumu](#linux-kurulumu) · [HTTPS](#https-ile-dış-erişim) · [Posta hesabı ekleme](#posta-hesabı-ekleme) · [Güvenlik ve gizlilik](#güvenlik-ve-gizlilik) · [Yedekleme ve yükseltme](#yedekleme-ve-yükseltme)
+
+## Sistem
+
+PluriMail tek bir Rust uygulamasıdır. HTTP katmanı Axum, arka plan görevleri Tokio, veri erişimi SQLx ve PostgreSQL üzerindedir. Hızlı posta görünümü React ve TypeScript ile yazılır, Vite ile paketlenir ve Rust ikilisine eklenir. Hazır pakette kaynak kodu, Node.js veya derleyici bulundurmanız gerekmez.
+
+| İhtiyaç | PluriMail’deki karşılık |
+| --- | --- |
+| Rust ile yazılmış webmail | Tek Rust ikilisi, Axum ve Tokio. |
+| Mevcut hesapları kullanma | IMAP ve SMTP; sağlayıcı değiştirme gerekmez. |
+| Self-hosted | Kendi PostgreSQL veritabanınız, ayar dizininiz ve kasınız. |
+| Çok hesap | Tüm Gelen Kutuları ortak listesi. |
+| Denetlenebilirlik | GNU AGPL-3.0 lisansı, GitHub deposu, sürüm etiketi. |
+
+PluriMail **posta sunucusu değildir**. Posta hizmetiniz bağlı olduğunuz sağlayıcıda kalır. JMAP konuşmaz; mevcut IMAP/SMTP sunucularına bağlanır. Her kurulum tek kullanıcı içindir; sürekli taslak kaydı, çevrimdışı okuma ve masaüstü bildirimi yoktur.
+
+## Özellikler
+
+- İki veya daha fazla hesapta açılış görünümü **Tüm Gelen Kutuları** olur. Her satırda kaynak hesap adresi görünür; okunmamış sayısı, sıralama ve sayfalama tüm kapsamı içerir.
+- Adresle sunucu bulma, posta/uygulama parolası, gelişmiş sunucu ayarları ve Google/Microsoft/Yandex OAuth bağlantısı desteklenir.
+- Altı hazır yerel klasör gelir: Gelen Kutusu, Gönderilen, Taslaklar, Çöp Kutusu, Gereksiz ve Arşiv. Sunucu klasörleri elle eşlenir; yeni posta klasörü sunucuda açılabilir.
+- Arama gönderen, konu, önizleme ve kayıtlı ileti metnini kapsar. Okunmamış/yıldızlı filtreleri, tarih/gönderen/konu sıralaması ve 50 satırlık sayfalama vardır.
+- Uzak görseller ilk okumada kapalıdır; ekler istek üzerine IMAP’ten alınır. Biçimlendirilmiş ileti, imza, taslak ve iletmede özgün ekleri kaldırma desteklenir.
+- Yönlendirilmiş posta için gönderim adresleri bağlanır; güvenilir teslimat başlığından tek eşleşme varsa **Kimden** alanı otomatik doldurulur.
+- SMTP kabulü ve Gönderilen kopyası ayrı izlenir; belirsiz gönderimler inceleme için saklanır.
+
+## Çalışma biçimi
+
+Açılışta kasa doğrulanır, gönderim kuyruğu toparlanır ve hesap görevleri zamana yayılır. İlk istekte ana kutu basılır; gezinmede yalnızca liste, okuma alanı veya klasör bölümü güncellenir. `/uygulama` hızlı görünümü kayıtlı veriyi HTTP üzerinden alır.
+
+Her hesap için bir IMAP görevi çalışır. Gelen Kutusu’nda IDLE beklenir; eşitleme önce Gelen Kutusu’nda, sonra seçili sunucu klasörlerinde yapılır. Künye kayıtları 128’lik gruplarla yazılır; eksik gövdeler sekizerli turlarda alınır; açılan gövde önceliklidir. CONDSTORE değişen işaretleri, QRESYNC ve VANISHED silinen UID’leri alır. Desteklenen sunucularda toplu taşımada MOVE, UIDPLUS ve COPYUID kullanılır.
+
+Liste, arama, filtreleme, sıralama ve sayfalama PostgreSQL’de yapılır; tarayıcıya en çok 50 satır gönderilir. İleti kimliği hesap, klasör, UIDVALIDITY ve UID bileşimidir.
 
 ## Gerekenler
 
