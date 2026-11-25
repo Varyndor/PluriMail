@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır. -->
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PluriMail</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<style>
+:root {
+  --primary: #015df4; --primary-hover: #0149c4; --cyan: #01d3f5;
+  --ink: #172b45; --ink-soft: #405873; --paper: #fff; --border: #9eb9d5;
+  --radius-control: 11px; --radius-card: 18px;
+  --shadow-card: 0 3px 0 rgba(1, 48, 172, .25), 0 24px 60px rgba(1, 36, 135, .33);
+  --shadow-button: 0 3px 0 #0149c4, 0 7px 14px rgba(1, 93, 244, .18);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1rem;
+  color: var(--ink); font: 16px/1.55 Inter, "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(ellipse at 50% 0%, rgba(1,211,245,.28), transparent 48%),
+    linear-gradient(125deg, #0130ac 0%, #015df4 55%, #018bf8 100%);
+}
+main { width: min(100%, 26rem); overflow: hidden; border: 1px solid rgba(255,255,255,.55); border-radius: var(--radius-card); background: var(--paper); box-shadow: var(--shadow-card); }
+.marka { padding: 1.45rem 1.75rem; background: #0130ac; }
+.marka img { display: block; width: min(21.25rem, 100%); height: auto; }
+.icerik { padding: 1.55rem 1.75rem 1.85rem; }
+h1 { margin: 0 0 .5rem; font-size: clamp(1.4rem, 5vw, 1.75rem); line-height: 1.2; }
+p { margin: 0 0 .9rem; color: var(--ink-soft); }
+form { display: grid; gap: .9rem; }
+label { display: grid; gap: .3rem; color: var(--ink-soft); font-size: .9rem; font-weight: 650; }
+input { width: 100%; min-height: 2.75rem; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font: inherit; }
+input[aria-invalid="true"] { border-color: #a62c24; }
+button, .dugme { display: grid; place-items: center; width: 100%; min-height: 2.75rem; padding: .65rem 1rem; border: 1px solid var(--primary-hover); border-radius: var(--radius-control); background: var(--primary); color: #fff; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; box-shadow: var(--shadow-button); transition: background 160ms ease; }
+button:hover, .dugme:hover { background: var(--primary-hover); }
+button:active, .dugme:active { transform: translateY(1px); }
+:focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 2px; box-shadow: 0 0 0 2px var(--cyan); }
+.form-not { margin: 0 0 .8rem; padding: .65rem .75rem; border-radius: 8px; }
+.hata { color: #8d231b; background: #fff0ef; }
+.surum { margin: 1.3rem 0 0; font-size: .84rem; }
+.surum a { color: var(--primary); text-underline-offset: .15em; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="marka"><img src="/logo.png" alt="PluriMail"></div>
+  <div class="icerik">
+    <h1>{{baslik}}</h1>
+    {{not}}
+    <form method="post" action="/kur"{{form-gizli}}>
+      <p>Uygulama parolasını iki kez yazın.</p>
+      <label>Uygulama parolası<input type="password" name="bir" autocomplete="new-password" required{{durum}}></label>
+      <label>Parolayı tekrar yaz<input type="password" name="iki" autocomplete="new-password" required{{durum}}></label>
+      <button type="submit">Kurulumu tamamla</button>
+    </form>
+    <div{{sonuc-gizli}}>
+      <p>Oluşturduğunuz parola ile posta kutunuza giriş yapabilirsiniz.</p>
+      <a class="dugme" href="/">Girişe dön</a>
+    </div>
+    <p class="surum">PluriMail v{{surum}} · <a href="https://plurimail.com/" rel="noreferrer">Resmî site</a></p>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,345 @@
+<!doctype html>
+<!-- Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır. -->
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayarlar · PluriMail</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
+<link rel="icon" type="image/png" href="/favicon-32x32.png">
+<style>
+:root {
+  --primary: #015df4; --primary-hover: #0149c4; --cyan: #01d3f5;
+  --ink: #172b45; --ink-soft: #405873; --muted: #546b84;
+  --app-bg: #e9f0f7; --paper: #fff; --paper-soft: #f8fafd;
+  --border: #c9d8e8; --border-strong: #9eb9d5; --hover: #eaf3ff;
+  --logo-width: 14.5rem; --logo-padding: 1rem;
+  --nav-size: calc(var(--logo-width) + 2 * var(--logo-padding));
+  --nav: linear-gradient(155deg, #0130ac, #015df4);
+  --radius-control: 11px; --radius-card: 16px; --radius-dialog: 18px;
+  --shadow-button: 0 3px 0 #0149c4, 0 7px 14px rgba(1,93,244,.18);
+  --shadow-dialog: 0 4px 0 rgba(1,93,244,.08), 0 24px 64px rgba(30,65,110,.22);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; margin: 0; background: var(--app-bg); color: var(--ink); font: 15.5px/1.55 Inter, "Segoe UI", system-ui, sans-serif; }
+.ust { display: flex; flex: none; align-items: stretch; min-height: 4.25rem; border-bottom: 1px solid var(--border); background: var(--paper-soft); }
+.logo { display: flex; align-items: center; flex: 0 0 var(--nav-size); padding: .55rem var(--logo-padding); background: #0130ac; }
+.logo a { display: block; flex: none; width: var(--logo-width); }
+.mark { display: block; width: 100%; height: auto; }
+.topbar { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: .8rem; min-width: 0; padding: .65rem 1.15rem .65rem calc(1rem + 5px); }
+.topbar h1 { margin: 0; font-size: 1.28rem; line-height: 1.2; }
+.ayar-duzeni { display: grid; grid-template-columns: var(--nav-size) minmax(0, 1fr); flex: 1; min-height: 0; }
+.ayar-gezinme { display: flex; flex-direction: column; align-items: stretch; gap: .25rem; padding: 1rem .8rem; background: var(--nav); }
+.ayar-gezinme a { display: flex; align-items: center; min-height: 2.5rem; padding: .45rem .7rem; border: 1px solid transparent; border-radius: 9px; color: #fff; font-weight: 650; text-decoration: none; }
+.ayar-gezinme a:hover { background: rgba(0,22,95,.25); }
+.ayar-gezinme a[aria-current="page"] { background: rgba(0,22,95,.32); border-color: rgba(255,255,255,.45); box-shadow: inset 3px 0 var(--cyan); }
+.ayar-gezinme a:focus-visible, .logo a:focus-visible { outline-color: var(--cyan); outline-offset: -2px; }
+.ayar-icerik { min-width: 0; min-height: 0; overflow: auto; }
+main { width: 100%; max-width: 58rem; margin-inline: auto; padding: 1.25rem clamp(1rem, 3vw, 2rem) 2rem; }
+form { display: grid; gap: .85rem; }
+.ayar-grubu { padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--paper); box-shadow: 0 2px 0 rgba(26,60,108,.04); }
+.ayar-grubu h2, .ayar-grubu summary { margin: 0; font-size: 1rem; font-weight: 750; }
+.ayar-grubu summary { cursor: pointer; }
+.ayar-grubu > p { margin: .55rem 0 0; color: var(--ink-soft); font-size: .88rem; }
+.alan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 12rem); gap: .45rem 1rem; align-items: start; padding: .7rem 0; }
+.alan + .alan { border-top: 1px solid var(--border); }
+.alan:last-child { padding-bottom: 0; }
+.alan label { font-weight: 650; }
+.alan p { margin: .15rem 0 0; color: var(--ink-soft); font-size: .86rem; }
+.deger { display: grid; grid-template-columns: minmax(0, 1fr) 2.9rem; align-items: center; gap: .2rem .5rem; }
+.unite, output { color: var(--ink-soft); font-size: .83rem; }
+.surum { margin: 1.3rem 0 0; color: var(--ink-soft); font-size: .84rem; }
+.surum a, .telif a { color: var(--primary); text-underline-offset: .15em; }
+.telif { margin: .35rem 0 0; font-size: .84rem; }
+output { grid-column: 1 / -1; }
+input, select { min-width: 0; width: 100%; min-height: 2.5rem; padding: .45rem .6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); font: inherit; background: var(--paper); }
+.dugme { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .45rem .75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font: 650 .88rem/1.25 Inter, "Segoe UI", system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+.dugme:hover { border-color: var(--primary); background: var(--hover); }
+.dugme:active { transform: translateY(1px); }
+.birincil { justify-self: start; border-color: var(--primary-hover); color: #fff; background: var(--primary); box-shadow: var(--shadow-button); }
+.birincil:hover { background: var(--primary-hover); }
+.dugme.tehlike { color: #a62c24; border-color: #dca6a2; }
+.dugme.tehlike:hover { color: #8d231b; background: #fff0ef; border-color: #a62c24; }
+:focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 2px; box-shadow: 0 0 0 2px var(--cyan); }
+.form-not { margin: 0 0 .85rem; padding: .65rem .8rem; background: #e1f7fc; color: #0130ac; border-radius: var(--radius-control); }
+.form-not.hata { background: #fff0ef; color: #8d231b; }
+.oauth-donus-alani { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .4rem .55rem; margin-top: .7rem; }
+.oauth-donus-alani label, .oauth-donus-alani p { grid-column: 1 / -1; }
+.oauth-donus-alani p, .oauth-ayar-formu p, .oauth-ayar-notu { margin: 0; color: var(--ink-soft); font-size: .86rem; }
+.oauth-donus-alani input { font-family: ui-monospace, Consolas, monospace; font-size: .87rem; }
+.oauth-saglayici { margin-top: .65rem; }
+.oauth-saglayici summary { padding: .05rem 0; }
+.oauth-durum { display: inline-block; margin-inline-start: .35rem; padding: .2rem .5rem; border-radius: .4rem; color: var(--ink-soft); background: var(--app-bg); font-size: .78rem; font-weight: 650; }
+.oauth-durum[data-hazir="true"] { color: #0130ac; background: #e1f7fc; }
+.oauth-ayar-formu { display: grid; gap: .55rem; margin-top: .75rem; max-width: 37rem; }
+.oauth-ayar-formu label { display: grid; gap: .3rem; font-weight: 650; }
+.oauth-ayar-formu button { margin-top: .25rem; }
+.klasor-araclar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1rem; margin-bottom: .85rem; }
+.klasor-hesap { display: grid; flex: 1 1 22rem; max-width: 34rem; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .55rem; }
+.klasor-hesap label { font-weight: 650; }
+.hesap-ozeti { margin-bottom: .85rem; }
+.hesap-ozeti-ust, .hesap-ozeti-islemler { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .7rem 1rem; }
+.hesap-ozeti-ust { justify-content: space-between; }
+.hesap-secici { flex: 1 1 18rem; min-width: 0; max-width: 34rem; gap: .3rem; }
+.hesap-secici label { font-weight: 650; }
+.hesap-baglanti-durumu { display: grid; justify-items: start; gap: .3rem; color: var(--ink-soft); font-size: .85rem; }
+.hesap-baglanti-durumu strong { display: inline-flex; align-items: center; min-height: 2.5rem; padding: .3rem .65rem; border-radius: 8px; background: var(--app-bg); }
+.hesap-baglanti-durumu:is([data-durum="bagli"], [data-durum="salt_alim"]) strong { color: #0130ac; background: #e1f7fc; }
+.hesap-baglanti-durumu:is([data-durum="hatali"], [data-durum="kopuk"]) strong { color: #8d231b; background: #fff0ef; }
+.hesap-ozeti-notlar { display: grid; gap: .45rem; margin-top: .75rem; }
+.hesap-ozeti-notlar:empty { display: none; }
+.hesap-ozeti-notlar .form-not { margin: 0; overflow-wrap: anywhere; }
+.hesap-baglanti-ust { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem 1rem; }
+.hesap-baglanti-alanlari { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; min-width: 0; margin: .8rem 0 0; padding: 0; border: 0; }
+.hesap-sunucu { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) 7rem; gap: .8rem 1rem; }
+.hesap-alan { display: grid; align-content: start; min-width: 0; gap: .3rem; }
+.hesap-alan > span:first-child, .hesap-alan > label { font-size: .88rem; font-weight: 650; }
+.hesap-secim { display: flex; align-items: center; gap: .5rem; min-height: 2.3rem; font-weight: 650; }
+.hesap-secim input { width: 1rem; min-height: auto; height: 1rem; accent-color: var(--primary); }
+.hesap-kayit { display: flex; justify-content: flex-end; padding-top: .8rem; border-top: 1px solid var(--border); }
+.klasor-islemleri, .dialog-islemleri { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.esleme-karti { padding: 0; }
+.esleme-karti > p { margin: 0; padding: 1rem; }
+#klasor-esleme { gap: 0; }
+.esleme-baslik, .esleme-satiri { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .45rem 1rem; padding: .65rem 1rem; }
+.esleme-baslik { border-radius: var(--radius-card) var(--radius-card) 0 0; color: var(--ink-soft); background: var(--paper-soft); font-size: .83rem; font-weight: 700; }
+.esleme-satiri { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.esleme-satiri:hover, .esleme-satiri:focus-within { background: var(--paper-soft); }
+.esleme-satiri > :first-child { white-space: pre-wrap; font-weight: 650; }
+.esleme-kapali { color: var(--muted); font-size: .9rem; }
+.esleme-hedefi, .esleme-yeni { display: grid; min-width: 0; gap: .35rem; }
+.esleme-yeni { color: var(--ink-soft); font-size: .9rem; }
+.esleme-alt { display: flex; justify-content: flex-end; padding: .85rem 1rem 1rem; border-top: 1px solid var(--border); }
+dialog { width: min(28rem, calc(100% - 2rem)); padding: 1.15rem; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); color: var(--ink); background: var(--paper); box-shadow: var(--shadow-dialog); }
+dialog::backdrop { background: rgba(23,43,69,.38); }
+dialog h2 { margin: 0; font-size: 1.15rem; }
+dialog label { font-weight: 650; }
+dialog p { margin: 0; color: var(--ink-soft); font-size: .9rem; }
+.dialog-islemleri { justify-content: flex-end; }
+.gonderim-bolumu { margin-top: .85rem; }
+.gonderim-bolumu form { gap: .45rem; }
+.gonderim-bolumu form > button { justify-self: start; }
+.yardim { display: block; margin: 0; color: var(--ink-soft); font-size: .86rem; }
+.gonderim-yardim { margin-top: .8rem; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper-soft); overflow-wrap: anywhere; }
+.gonderim-yardim dl, .gonderim-yardim p { margin: .55rem 0 0; color: var(--ink-soft); font-size: .88rem; }
+.gonderim-yardim dt { margin-top: .45rem; color: var(--ink); font-weight: 700; }
+.gonderim-yardim dd { margin-inline-start: 0; }
+.gonderim-listesi { display: grid; gap: .35rem; margin: .45rem 0 0; padding: 0; list-style: none; }
+.gonderim-listesi li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem; padding: .55rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.gonderim-listesi li:last-child { border: 0; padding-bottom: 0; }
+.gonderim-smtp { min-width: 0; margin: 0; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.gonderim-smtp legend { padding-inline: .3rem; color: var(--ink-soft); }
+@media (max-width: 1199px) {
+  .ust { flex-direction: column; }
+  .logo { flex: 0 1 auto; }
+  .topbar { padding-inline-start: 1rem; }
+  .ayar-duzeni { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .ayar-gezinme { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: .55rem 1rem; }
+  .ayar-gezinme a { justify-content: center; text-align: center; overflow-wrap: anywhere; }
+  .ayar-gezinme a[aria-current="page"] { box-shadow: inset 0 -3px var(--cyan); }
+}
+@media (max-width: 760px) {
+  .ayar-gezinme { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .logo { --logo-width: clamp(8rem, 43vw, 11.25rem); padding: .48rem .75rem; }
+  .topbar { padding: .5rem .7rem .5rem 1rem; gap: .45rem; }
+  .dugme, input, select { min-height: 2.7rem; }
+}
+@media (max-width: 520px) {
+  .ayar-gezinme { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .alan, .esleme-satiri, .hesap-baglanti-alanlari, .hesap-sunucu { grid-template-columns: minmax(0, 1fr); }
+  .esleme-baslik { display: none; }
+  .esleme-baslik + .esleme-satiri { border-top: 0; }
+  .klasor-hesap { flex-basis: 100%; grid-template-columns: minmax(0, 1fr); }
+  .deger { max-width: 12rem; }
+  .hesap-kayit .dugme { width: 100%; }
+}
+</style>
+</head>
+<body>
+<header class="ust">
+  <div class="logo">
+    <a href="/" aria-label="PluriMail posta kutusu"><img class="mark" src="/logo.png" alt="PluriMail"></a>
+  </div>
+  <div class="topbar">
+    <h1 id="ayar-basligi">{{ayar-basligi}}</h1>
+    <a class="dugme" href="/">Posta kutusuna dön</a>
+  </div>
+</header>
+<div class="ayar-duzeni">
+  <nav class="ayar-gezinme" aria-label="Ayar bölümleri">
+    <a href="/ayar"{{genel-aktif}}>Genel</a>
+    <a href="/ayar/hesaplar"{{hesap-aktif}}>Hesaplar</a>
+    <a href="/ayar/saglayicilar"{{saglayici-aktif}}>Posta sağlayıcıları</a>
+    <a href="/ayar/klasorler"{{klasor-aktif}}>Klasörler</a>
+    <a href="/ayar/gonderim-adresleri"{{gonderen-aktif}}>Gönderim adresleri</a>
+  </nav>
+  <div class="ayar-icerik">
+  <main aria-labelledby="ayar-basligi">
+    {{not}}
+    <form method="post" action="/ayar"{{gizli}}>
+      <section class="ayar-grubu" id="posta-ekleri" aria-labelledby="posta-ekleri-baslik">
+        <h2 id="posta-ekleri-baslik">Posta ve ekler</h2>
+        <div class="alan">
+          <div>
+            <label for="ek_siniri_kb">Ek ve ileti boyutu sınırı</label>
+            <p id="ek-notu">İndirilen tek bir ek ile gönderilen iletinin gövde ve eklerinin toplamı için üst sınır.</p>
+          </div>
+          <div class="deger">
+            <input id="ek_siniri_kb" name="ek_siniri_kb" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" title="En fazla üç ondalık basamak kullanın." value="{{ek_siniri_kb}}" aria-describedby="ek-birim ek-notu" required>
+            <span class="unite" id="ek-birim">KB</span>
+            <output id="ek-karsiligi" for="ek_siniri_kb" aria-live="off" hidden></output>
+          </div>
+        </div>
+      </section>
+      <section class="ayar-grubu" id="baglanti" aria-labelledby="baglanti-baslik">
+        <h2 id="baglanti-baslik">Bağlantı ve eşitleme</h2>
+        <div class="alan">
+          <div>
+            <label for="baglanma_suresi">Bağlantı zaman aşımı</label>
+            <p id="baglanti-notu">Bağlantı bekleme süresini ve servis açılışında hesap görevlerinin başlatıldığı zaman aralığını belirler.</p>
+          </div>
+          <div class="deger">
+            <input id="baglanma_suresi" type="number" min="1" max="9223372036854775807" name="baglanma_suresi" value="{{baglanma_suresi}}" aria-describedby="baglanti-birim baglanti-notu" required>
+            <span class="unite" id="baglanti-birim">saniye</span>
+          </div>
+        </div>
+        <div class="alan">
+          <div>
+            <label for="komut_suresi">Yeni posta bildirimi bekleme süresi</label>
+            <p id="idle-notu">PluriMail, IMAP bağlantısında yeni posta bildirimlerini bu süre boyunca bekler. Değer, hesap görevi başlarken okunur.</p>
+          </div>
+          <div class="deger">
+            <input id="komut_suresi" type="number" min="1" max="9223372036854775807" name="komut_suresi" value="{{komut_suresi}}" aria-describedby="idle-birim idle-notu" required>
+            <span class="unite" id="idle-birim">saniye</span>
+          </div>
+        </div>
+        <div class="alan">
+          <div>
+            <label for="gonderim_suresi">SMTP gönderim zaman aşımı</label>
+            <p id="smtp-notu">Bir ileti gönderilirken SMTP işleminin en fazla ne kadar bekleneceğini belirler.</p>
+          </div>
+          <div class="deger">
+            <input id="gonderim_suresi" type="number" min="1" max="9223372036854775807" name="gonderim_suresi" value="{{gonderim_suresi}}" aria-describedby="smtp-birim smtp-notu" required>
+            <span class="unite" id="smtp-birim">saniye</span>
+          </div>
+        </div>
+      </section>
+      <details class="ayar-grubu" id="gelismis">
+        <summary>Gelişmiş</summary>
+        <p id="gelismis-notu">Bu üç değer şu an yalnızca ayar dosyasında saklanır.</p>
+        <div class="alan">
+          <label for="dolum_hesap">Aynı anda eşitlenecek hesap sayısı</label>
+          <div class="deger">
+            <input id="dolum_hesap" type="number" min="1" max="9223372036854775807" name="dolum_hesap" value="{{dolum_hesap}}" aria-describedby="dolum-birim gelismis-notu" required>
+            <span class="unite" id="dolum-birim">hesap</span>
+          </div>
+        </div>
+        <div class="alan">
+          <label for="parca_genisligi">Eşitleme grubu başına ileti sayısı</label>
+          <div class="deger">
+            <input id="parca_genisligi" type="number" min="1" max="9223372036854775807" name="parca_genisligi" value="{{parca_genisligi}}" aria-describedby="parca-birim gelismis-notu" required>
+            <span class="unite" id="parca-birim">ileti</span>
+          </div>
+        </div>
+        <div class="alan">
+          <label for="oauth_suresi">OAuth doğrulama süresi</label>
+          <div class="deger">
+            <input id="oauth_suresi" type="number" min="1" max="9223372036854775807" name="oauth_suresi" value="{{oauth_suresi}}" aria-describedby="oauth-birim gelismis-notu" required>
+            <span class="unite" id="oauth-birim">saniye</span>
+          </div>
+        </div>
+      </details>
+      <button class="dugme birincil" type="submit">Ayarları kaydet</button>
+    </form>
+    {{ek-ayarlari}}
+    <p class="surum">PluriMail v{{surum}} · <a href="https://plurimail.com/" rel="noreferrer">Resmî site</a> · <a href="https://github.com/Varyndor/PluriMail/tree/v{{surum}}">Kaynak kodu</a> · <a href="https://github.com/Varyndor/PluriMail/blob/v{{surum}}/LICENSE">Lisans</a></p>
+    <p class="telif"><a href="https://github.com/Varyndor/PluriMail/blob/v{{surum}}/NOTICE.md">© 2026 Varyndor ve katkıda bulunanlar</a></p>
+  </main>
+  </div>
+</div>
+<script>
+const boyut = document.getElementById("ek_siniri_kb");
+const karsilik = document.getElementById("ek-karsiligi");
+const bicim = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 6 });
+function boyutKarsiliginiGoster() {
+  const kb = Number(boyut.value.replace(",", "."));
+  boyut.setCustomValidity(boyut.value && kb === 0 ? "En az 0,001 KB girin." : "");
+  karsilik.hidden = !Number.isFinite(kb) || !boyut.validity.valid;
+  if (!karsilik.hidden) karsilik.value = bicim.format(kb / 1000) + " MB";
+}
+boyut.addEventListener("input", boyutKarsiliginiGoster);
+boyutKarsiliginiGoster();
+
+const donusOnerisi = document.getElementById("oauth-donus-oneri");
+if (donusOnerisi) {
+  const donusAdresi = new URL("/oauth/donus", window.location.origin).href;
+  donusOnerisi.value = donusAdresi;
+  for (const alan of document.querySelectorAll("[data-oauth-donus]")) {
+    if (!alan.value) alan.value = donusAdresi;
+  }
+  document.getElementById("oauth-donus-kopyala").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(donusAdresi);
+      document.getElementById("oauth-donus-notu").textContent = "Dönüş adresi kopyalandı.";
+    } catch (_) {
+      donusOnerisi.focus();
+      donusOnerisi.select();
+    }
+  });
+}
+
+const ayarHesabi = document.querySelector("#klasor-hesap, #gonderim-hesap, #baglanti-hesap");
+if (ayarHesabi) {
+  const acikHesap = ayarHesabi.querySelector("option[selected]").value;
+  const acikHesabiGoster = () => { ayarHesabi.value = acikHesap; };
+  ayarHesabi.addEventListener("change", () => {
+    ayarHesabi.form.requestSubmit();
+    acikHesabiGoster();
+  });
+  window.addEventListener("pageshow", acikHesabiGoster);
+}
+
+const hesapFormu = document.getElementById("hesap-ayar-formu");
+if (hesapFormu) {
+  const smtp = document.getElementById("hesap-ayar-smtp");
+  const parola = document.getElementById("hesap-ayar-smtp-parola");
+  const { salt_alim, smtp_ayri_parola, smtp_parola } = hesapFormu.elements;
+  function gonderimAlanlariniGoster() {
+    smtp.hidden = smtp.disabled = salt_alim.checked;
+    parola.hidden = smtp_parola.disabled = !smtp_ayri_parola.checked;
+  }
+  salt_alim.addEventListener("change", gonderimAlanlariniGoster);
+  smtp_ayri_parola.addEventListener("change", gonderimAlanlariniGoster);
+  gonderimAlanlariniGoster();
+}
+
+const gonderimFormu = document.getElementById("gonderim-adresi-formu");
+if (gonderimFormu) {
+  const smtp = gonderimFormu.querySelector(".gonderim-smtp");
+  const mod = gonderimFormu.elements.smtp_modu;
+  const smtpAlanlariniGoster = () => { smtp.hidden = smtp.disabled = mod.value !== "ayri"; };
+  mod.addEventListener("change", smtpAlanlariniGoster);
+  smtpAlanlariniGoster();
+}
+
+for (const secim of document.querySelectorAll('#klasor-esleme select[name="yerel"]')) {
+  const ad = secim.parentElement.querySelector('input[name="yeni"]');
+  function yeniAdiGoster() {
+    const yeni = secim.value === "-1";
+    ad.parentElement.hidden = !yeni;
+    ad.required = yeni;
+  }
+  secim.addEventListener("change", yeniAdiGoster);
+  yeniAdiGoster();
+}
+
+for (const trigger of document.querySelectorAll("[data-dialog]")) {
+  trigger.addEventListener("click", () => document.getElementById(trigger.dataset.dialog).showModal());
+}
+for (const close of document.querySelectorAll("dialog [data-dialog-close]")) {
+  close.addEventListener("click", () => close.closest("dialog").close());
+}
+</script>
+</body>
+</html>

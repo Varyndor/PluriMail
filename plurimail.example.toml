@@ -1,0 +1,20 @@
+# PluriMail Konfigürasyon Şablonu
+# Kullanım: Bu dosyayı `plurimail.toml` olarak kopyalayın veya `PLURIMAIL_CONFIG` ortam değişkeniyle işaret edin.
+
+# Uygulama veri dizini (yedekler, giden posta kuyruğu vb. burada tutulur)
+data_dir = "./veri"
+
+# Dinleme adresi. Güvenlik gereği yalnızca 127.0.0.1 (yerel) veya 172.18.0.1 (docker/köprü) kabul edilir.
+listen = "127.0.0.1:8787"
+
+# PostgreSQL bağlantı adresi
+database_url = "postgres://plurimail:parola@127.0.0.1:5432/plurimail"
+
+# Zorunlu süre ve sınır değerleri (7 değerin tamamı pozitif tam sayı olmalıdır):
+ek_siniri = 26214400      # Gövde ve eklerin toplam yükleme sınırı (bayt; 25 MB)
+dolum_hesap = 4           # Kaydedilir; ilk eşitlemeyi şu an sınırlamaz
+parca_genisligi = 50      # Kaydedilir; liste sayfası sabit 50 satırdır
+baglanma_suresi = 10      # Ağ bağlantısı ve IMAP komut bekleme süresi (saniye)
+komut_suresi = 1500       # Bir sonraki IDLE beklemesini belirler (saniye)
+gonderim_suresi = 30      # SMTP gönderim zaman aşımı (saniye)
+oauth_suresi = 30         # OAuth kod değişimi ve belirteç yenileme zaman aşımı (saniye)
