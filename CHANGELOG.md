@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## v0.0.12
+
+- Windows Live, Hotmail ve Outlook.com hesapları kişisel Microsoft giriş adresini kullanıyor.
+
 ## v0.0.11
 
 - Masaüstünde ileti listesi genişletildi. Filtreler ve sıralama aynı satırda yer alıyor, dar ekranlarda alt satıra geçiyor.

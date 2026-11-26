@@ -167,15 +167,19 @@ const YANDEX: Profile = Profile {
     application_password: true, local_imap_user: false, oauth: Some(Provider::Yandex),
 };
 
+fn outlook_personal_domain(domain: &str) -> bool {
+    matches!(domain, "outlook.com" | "outlook.com.tr" | "outlook.co.uk" | "outlook.de" | "outlook.fr" | "outlook.it"
+        | "hotmail.com" | "hotmail.com.tr" | "hotmail.co.uk" | "hotmail.de" | "hotmail.fr" | "hotmail.it"
+        | "live.com" | "live.co.uk" | "live.de" | "live.fr" | "live.it" | "windowslive.com" | "msn.com")
+}
+
 pub(crate) fn profile(domain: &str) -> Option<Profile> {
     let domain = domain.trim_end_matches('.').to_ascii_lowercase();
     let app = |name, imap, smtp, smtp_port| Profile {
         name, imap, smtp, smtp_port, application_password: true, local_imap_user: false, oauth: None,
     };
     Some(match domain.as_str() {
-        "outlook.com" | "outlook.com.tr" | "outlook.co.uk" | "outlook.de" | "outlook.fr" | "outlook.it"
-        | "hotmail.com" | "hotmail.com.tr" | "hotmail.co.uk" | "hotmail.de" | "hotmail.fr" | "hotmail.it"
-        | "live.com" | "live.co.uk" | "live.de" | "live.fr" | "live.it" | "windowslive.com" | "msn.com" => OUTLOOK,
+        domain if outlook_personal_domain(domain) => OUTLOOK,
         domain if domain.ends_with(".onmicrosoft.com") => MICROSOFT_365,
         "gmail.com" | "googlemail.com" => GOOGLE,
         "yandex.com" | "yandex.ru" | "yandex.com.tr" | "yandex.kz" | "yandex.by" | "ya.ru" =>
@@ -292,6 +296,14 @@ pub(crate) fn oauth_nonce() -> Result<String, String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+fn microsoft_oauth_endpoint(address: &str, action: &str) -> String {
+    let personal = address.rsplit_once('@').is_some_and(|(_, domain)| {
+        outlook_personal_domain(&domain.trim_end_matches('.').to_ascii_lowercase())
+    });
+    let tenant = if personal { "consumers" } else { "common" };
+    format!("https://login.microsoftonline.com/{tenant}/oauth2/v2.0/{action}")
+}
+
 impl OAuthApp {
     fn validate(&self, provider: Provider) -> Result<(), String> {
         let redirect = url::Url::parse(&self.redirect_uri).map_err(|_| "OAuth dönüş adresi geçersiz.")?;
@@ -313,11 +325,11 @@ impl OAuthApp {
         use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
         use sha2::{Digest, Sha256};
         let endpoint = match provider {
-            Provider::Microsoft => "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-            Provider::Google => "https://accounts.google.com/o/oauth2/v2/auth",
-            Provider::Yandex => "https://oauth.yandex.com/authorize",
+            Provider::Microsoft => microsoft_oauth_endpoint(address, "authorize"),
+            Provider::Google => "https://accounts.google.com/o/oauth2/v2/auth".into(),
+            Provider::Yandex => "https://oauth.yandex.com/authorize".into(),
         };
-        let mut url = url::Url::parse(endpoint).expect("OAuth adresi");
+        let mut url = url::Url::parse(&endpoint).expect("OAuth adresi");
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let mut query = url.query_pairs_mut();
         query.extend_pairs([
@@ -335,17 +347,17 @@ impl OAuthApp {
         url.into()
     }
 
-    pub(crate) async fn exchange(&self, provider: Provider, code: &str, verifier: &str) -> Result<OAuthTokens, String> {
+    pub(crate) async fn exchange(&self, provider: Provider, address: &str, code: &str, verifier: &str) -> Result<OAuthTokens, String> {
         let mut fields = vec![("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier)];
         if provider != Provider::Yandex { fields.push(("redirect_uri", &self.redirect_uri)); }
-        self.tokens(provider, fields).await
+        self.tokens(provider, address, fields).await
     }
 
-    async fn tokens(&self, provider: Provider, mut fields: Vec<(&str, &str)>) -> Result<OAuthTokens, String> {
+    async fn tokens(&self, provider: Provider, address: &str, mut fields: Vec<(&str, &str)>) -> Result<OAuthTokens, String> {
         let endpoint = match provider {
-            Provider::Microsoft => "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            Provider::Google => "https://oauth2.googleapis.com/token",
-            Provider::Yandex => "https://oauth.yandex.com/token",
+            Provider::Microsoft => microsoft_oauth_endpoint(address, "token"),
+            Provider::Google => "https://oauth2.googleapis.com/token".into(),
+            Provider::Yandex => "https://oauth.yandex.com/token".into(),
         };
         fields.push(("client_id", &self.client_id));
         if let Some(secret) = &self.client_secret { fields.push(("client_secret", secret)); }
@@ -505,7 +517,7 @@ impl OAuthAccess {
             .fetch_one(&mut *tx).await.map_err(|_| "OAuth hesabı okunamadı.")?;
         let refresh = vault.open(&sealed)?;
         let app = runtime.app(provider)?;
-        let tokens = app.tokens(provider, vec![("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
+        let tokens = app.tokens(provider, &address, vec![("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
         let sealed_refresh = if let Some(next) = tokens.refresh_token.as_deref().filter(|next| !next.is_empty() && *next != refresh) {
             let next = vault.seal(next)?;
             sqlx::query("update account set secret = $2 where address = $1").bind(&address).bind(&next)

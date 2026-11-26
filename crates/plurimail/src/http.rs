@@ -253,7 +253,7 @@ fn render_provider_settings(
         let ready = app.is_some();
         let secret_saved = app.as_ref().is_some_and(|app| app.client_secret.is_some());
         let steps = match provider {
-            Provider::Microsoft => "Entra uygulaması kişisel Microsoft hesaplarını desteklemeli. İnternete açık kurulumda Web platformunu seçin ve istemci sırrı oluşturun.",
+            Provider::Microsoft => "Windows Live, Hotmail ve Outlook.com için kişisel Microsoft hesaplarına izin veren bir Entra kaydı kullanın. Web platformuna dönüş adresini ekleyin ve istemci sırrının Değer alanını kopyalayın.",
             Provider::Google => "Google Auth Platform’da Web application istemcisi açın. Deneme modunda posta hesabını Audience → Test users listesine ekleyin. Posta erişim kapsamı https://mail.google.com/.",
             Provider::Yandex => "Yandex OAuth’ta For user authorization ve Web services seçin. Posta erişim kapsamları mail:imap_full ve mail:smtp. Yandex Mail ayarlarında IMAP ve OAuth belirteçlerine izin verin.",
         };
@@ -1445,7 +1445,7 @@ async fn oauth_finish(State(gate): State<Gate>, headers: axum::http::HeaderMap, 
             _ => {}
         }
         let code = form.code.as_deref().filter(|code| !code.is_empty() && code.len() <= 8192).ok_or("Sağlayıcı yetki kodu vermedi.")?;
-        let tokens = request.app.exchange(request.provider, code, &request.verifier).await?;
+        let tokens = request.app.exchange(request.provider, &request.address, code, &request.verifier).await?;
         let setup = gate.setup.as_ref().ok_or("Kurulum yok.")?;
         let _write = gate.account_writes.lock().await;
         if !known(&gate, &headers).await { return Err("PluriMail oturumunun süresi doldu.".into()); }
