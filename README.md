@@ -1,6 +1,6 @@
 # PluriMail
 
-`v0.0.12` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
+`v0.0.13` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
 
 > **Kısa cevap:** PluriMail, Rust ile yazılmış, tek çalıştırılabilir dosya olarak dağıtılan, kendi sunucunuzda çalışan ücretsiz ve açık kaynaklı bir web posta istemcisidir. Mevcut IMAP/SMTP hesaplarını tek tarayıcıda okur, arar ve gönderir. Posta sunucusu değildir; mektupları barındırmaz.
 
@@ -34,7 +34,8 @@ PluriMail **posta sunucusu değildir**. Posta hizmetiniz bağlı olduğunuz sağ
 
 - İki veya daha fazla hesapta açılış görünümü **Tüm Gelen Kutuları** olur. Her satırda kaynak hesap adresi görünür; okunmamış sayısı, sıralama ve sayfalama tüm kapsamı içerir.
 - Adresle sunucu bulma, posta/uygulama parolası, gelişmiş sunucu ayarları ve Google/Microsoft/Yandex OAuth bağlantısı desteklenir.
-- Altı hazır yerel klasör gelir: Gelen Kutusu, Gönderilen, Taslaklar, Çöp Kutusu, Gereksiz ve Arşiv. Sunucu klasörleri elle eşlenir; yeni posta klasörü sunucuda açılabilir.
+- Sol paneldeki **Hesaplar → Sırala** ile posta hesaplarının sırasını değiştirebilirsiniz.
+- Altı hazır yerel klasör gelir. İlk bağlantıda tek bir seçilebilir sunucu klasörüne karşılık gelen standart roller otomatik eşlenir. **Ayarlar → Klasörler** ekranında mevcut IMAP klasörlerini yerel adlarla eşleyebilirsiniz.
 - Arama gönderen, konu, önizleme ve kayıtlı ileti metnini kapsar. Okunmamış/yıldızlı filtreleri, tarih/gönderen/konu sıralaması ve 50 satırlık sayfalama vardır.
 - Uzak görseller ilk okumada kapalıdır; ekler istek üzerine IMAP’ten alınır. Biçimlendirilmiş ileti, imza, taslak ve iletmede özgün ekleri kaldırma desteklenir.
 - Yönlendirilmiş posta için gönderim adresleri bağlanır; güvenilir teslimat başlığından tek eşleşme varsa **Kimden** alanı otomatik doldurulur.
@@ -73,9 +74,9 @@ Paket adları ve PostgreSQL’i başlatma yöntemi dağıtımınıza göre deği
 [Sürüm sayfasında](https://github.com/Varyndor/PluriMail/releases) sisteminize uygun bir Linux paketi varsa arşivi ve `.sha256` dosyasını aynı dizine alın. Özeti doğrulayıp paketi açın. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
 
 ```bash
-sha256sum --check PluriMail-v0.0.12-linux-x86_64.tar.gz.sha256
-tar -xzf PluriMail-v0.0.12-linux-x86_64.tar.gz
-cd PluriMail-v0.0.12-linux-x86_64
+sha256sum --check PluriMail-v0.0.13-linux-x86_64.tar.gz.sha256
+tar -xzf PluriMail-v0.0.13-linux-x86_64.tar.gz
+cd PluriMail-v0.0.13-linux-x86_64
 ```
 
 ```bash
@@ -97,11 +98,11 @@ node --version
 npm --version
 ```
 
-Aşağıdaki komutlar `v0.0.12` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
+Aşağıdaki komutlar `v0.0.13` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
 
 ```bash
 cd "$HOME"
-git clone --branch v0.0.12 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
+git clone --branch v0.0.13 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
 cd plurimail-kaynak
 (cd web && npm ci && npm run build)
 cargo +1.100.0 build --release --locked -p plurimail --bins --examples
@@ -311,7 +312,7 @@ OAuth dönüşü başarısızsa tarayıcıdaki adresi, PluriMail ayarını ve sa
 
 ### Bağlantıdan sonra
 
-**Ayarlar → Klasörler** ekranında sunucu klasörlerini eşleştirin. Gelen Kutusu eşlemesi tamamlanınca yeni iletiler listelenmeye başlar. İki veya daha fazla hesap bağladığınızda **Tüm Gelen Kutuları** bunları tek listede gösterir. Tek hesabın klasörlerini görmek için sol panelden o hesabı seçin.
+Eşleme gereken klasörler için **Ayarlar → Klasörler** ekranını kullanın. Gelen Kutusu eşlemesi tamamlanınca yeni iletiler listelenmeye başlar. İki veya daha fazla hesap bağladığınızda **Tüm Gelen Kutuları** bunları tek listede gösterir. Tek hesabın klasörlerini görmek için sol panelden o hesabı seçin.
 
 Yönlendirilmiş postayı ilgili adresten yanıtlamak için **Ayarlar → Gönderim adresleri** ekranında adresi o posta kutusuna bağlayın. İleti yazarken **Kimden** alanından kullanacağınız adresi seçin.
 

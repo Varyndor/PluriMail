@@ -1,5 +1,13 @@
 # Sürüm notları
 
+## v0.0.13
+
+- Sol paneldeki **Hesaplar → Sırala** ile hesapların sırası kaydedilebilir.
+- Yeni hesaplarda tek bir seçilebilir sunucu klasörüne karşılık gelen standart roller otomatik eşlenir.
+- Mevcut IMAP klasörleri PluriMail’de yeni yerel adlarla eşlenebilir.
+
+Güncellemeden önce veritabanınızı yedekleyin ve bu paketteki plurimail-sema aracıyla 10. ve 11. şema adımlarını uygulayın.
+
 ## v0.0.12
 
 - Windows Live, Hotmail ve Outlook.com hesapları kişisel Microsoft giriş adresini kullanıyor.
