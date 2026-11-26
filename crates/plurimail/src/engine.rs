@@ -561,14 +561,6 @@ pub async fn remove_on<S: ImapWrite>(
     store.drop_uid(account, folder, validity, uid).await
 }
 
-pub(crate) async fn create_folder(login: &Login, folder: &str) -> Result<(), String> {
-    let mut session = crate::session::connect_login(login).await?;
-    let command = format!("CREATE {}", crate::session::mailbox_name(folder));
-    if selected_command(&mut session, &command, |_| {}).await? {
-        Ok(())
-    } else { Err("klasör reddedildi".into()) }
-}
-
 pub async fn move_mail(host: &str, port: u16, user: &str, pass: &str, store: &Box, account: &str, folder: &str, validity: i64, uid: i64, target: &str, _target_validity: i64) -> Result<(), String> {
     let login = Login { host: host.into(), port, security: Security::imap(port), user: user.into(), password: pass.into(), oauth: None };
     move_with_login(&login, store, account, folder, validity, uid, target).await

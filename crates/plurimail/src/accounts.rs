@@ -16,6 +16,9 @@ use crate::vault::Vault;
 pub(crate) const OAUTH_RECONNECT_REQUIRED: &str =
     "OAuth izni geçersiz veya süresi dolmuş. Sağlayıcıyla yeniden bağlanın.";
 
+pub(crate) const TRASH_FOLDER_LABEL: &str = "Silinen Ögeler";
+pub(crate) const JUNK_FOLDER_LABEL: &str = "Gereksiz E-posta";
+
 pub(crate) const USABLE_MAPPINGS: &str = "from account a
     join local_folder lf on lf.account_id = a.id
     join folder_map fm on fm.account_id = a.id and fm.local_folder_id = lf.id and not fm.needs_review
@@ -555,7 +558,6 @@ pub(crate) struct LocalFolder {
     pub sabit: bool,
     pub role: Option<String>,
     pub path: Option<String>,
-    pub bindings: Vec<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -709,8 +711,8 @@ impl AccountBook {
         let id: i64 = sqlx::query_scalar(
             "insert into account
                 (address, imap_host, imap_port, smtp_host, smtp_port, user_name, secret, status,
-                 imap_security, smtp_security, smtp_user, smtp_secret, smtp_enabled, oauth_provider)
-             values ($1, $2, $3, $4, $5, $6, $7, 'bagli', $8, $9, $10, $11, $12, $13)
+                 imap_security, smtp_security, smtp_user, smtp_secret, smtp_enabled, oauth_provider, folder_setup_pending)
+             values ($1, $2, $3, $4, $5, $6, $7, 'bagli', $8, $9, $10, $11, $12, $13, true)
              on conflict (address) do update set
                 imap_host = excluded.imap_host,
                 imap_port = excluded.imap_port,
@@ -771,10 +773,25 @@ impl AccountBook {
         Ok(rows)
     }
 
-    pub(crate) async fn displayed_states(&self) -> Result<Vec<(String, String)>, String> {
-        sqlx::query_as("select address, case when status = 'bagli' and not smtp_enabled then 'salt_alim' else status end
-            from account order by address")
+    pub(crate) async fn displayed_states(&self) -> Result<Vec<(String, String, Option<i64>, i64)>, String> {
+        sqlx::query_as("select address, case when status = 'bagli' and not smtp_enabled then 'salt_alim' else status end,
+            sidebar_position, id from account order by address")
             .fetch_all(&self.pool).await.map_err(|_| "hesap okunamadı".into())
+    }
+
+    pub(crate) async fn sidebar_states(&self) -> Result<(Vec<(String, String)>, String), String> {
+        let mut rows = self.displayed_states().await?;
+        let default = rows.first().map(|row| row.0.clone()).unwrap_or_default();
+        rows.sort_by_key(|row| (row.2.is_none(), row.2, row.3));
+        Ok((rows.into_iter().map(|(address, status, _, _)| (address, status)).collect(), default))
+    }
+
+    pub(crate) async fn set_sidebar_order(&self, order: &[String]) -> Result<(), String> {
+        sqlx::query("update account set sidebar_position = ordered.position
+            from unnest($1::text[]) with ordinality as ordered(address, position)
+            where account.address = ordered.address and sidebar_position is distinct from ordered.position")
+            .bind(order).execute(&self.pool).await.map_err(|_| "Hesap sırası kaydedilemedi.")?;
+        Ok(())
     }
 
     pub async fn state(&self, address: &str) -> Result<String, String> {
@@ -848,8 +865,38 @@ impl AccountBook {
                and not fm.needs_review and (not f.present or not f.selectable)",
         ).bind(id).execute(&mut *tx).await.map_err(|_| "Klasör bağlantıları güncellenemedi.")?;
         changed |= reviewed.rows_affected() > 0;
+        changed |= Self::bind_initial_folders(&mut tx, id, address).await?;
         if changed { Self::bump_revision(&mut tx, address).await?; }
         tx.commit().await.map_err(|_| "Klasörler kaydedilemedi.".into())
+    }
+
+    async fn bind_initial_folders(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64, address: &str) -> Result<bool, String> {
+        let roles: Vec<String> = sqlx::query_scalar(
+            "with setup as (
+                update account set folder_setup_pending = false where id = $1 and folder_setup_pending returning id
+             ), candidates as (
+                select f.account_id, f.role, min(f.path) as path from folder f join setup on setup.id = f.account_id
+                where f.present and f.selectable and f.role is not null
+                group by f.account_id, f.role having count(*) = 1
+             ), bound as (
+                insert into folder_map (account_id, server_path, local_folder_id)
+                select f.account_id, f.path, lf.id from candidates f
+                join local_folder lf on lf.account_id = f.account_id and lf.role = f.role
+                where not exists (select 1 from folder_map fm where fm.account_id = f.account_id
+                                  and (fm.server_path = f.path or fm.local_folder_id = lf.id))
+                on conflict do nothing
+                returning local_folder_id
+             ) select lf.role from bound join local_folder lf on lf.id = bound.local_folder_id",
+        ).bind(id).fetch_all(&mut **tx).await.map_err(|_| "Standart klasörler bağlanamadı.")?;
+        if roles.iter().any(|role| role == "gonderilmis") { Self::resume_sent_copies(tx, address).await?; }
+        Ok(!roles.is_empty())
+    }
+
+    pub(crate) async fn standard_folders_bound(&self, address: &str) -> Result<bool, String> {
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select count(*) {USABLE_MAPPINGS} where a.address = $1 and lf.role is not null",
+        ))).bind(address).fetch_one(&self.pool).await.map_err(|_| "Standart klasörler okunamadı.")?;
+        Ok(count as usize == Self::DEFAULT_FOLDERS.len())
     }
 
     pub async fn folders(&self, address: &str) -> Result<Vec<(String, Option<String>)>, String> {
@@ -867,7 +914,7 @@ impl AccountBook {
 
     const DEFAULT_FOLDERS: [(&'static str, &'static str); 6] = [
         ("Gelen Kutusu", "gelen"), ("Gönderilen", "gonderilmis"), ("Taslaklar", "taslak"),
-        ("Çöp Kutusu", "cop"), ("Gereksiz", "gereksiz"), ("Arşiv", "arsiv"),
+        (TRASH_FOLDER_LABEL, "cop"), (JUNK_FOLDER_LABEL, "gereksiz"), ("Arşiv", "arsiv"),
     ];
 
     pub async fn seed_local_folders(&self, address: &str) -> Result<(), String> {
@@ -914,9 +961,7 @@ impl AccountBook {
 
     pub(crate) async fn folder_settings(&self, address: &str) -> Result<Vec<LocalFolder>, String> {
         sqlx::query_as(
-            "select lf.id, lf.ad, lf.sabit, lf.role, max(f.path) filter (where f.present and f.selectable and not fm.needs_review) as path,
-                    array(select m.server_path from folder_map m where m.account_id = lf.account_id
-                          and m.local_folder_id = lf.id order by m.server_path) as bindings
+            "select lf.id, lf.ad, lf.sabit, lf.role, max(f.path) filter (where f.present and f.selectable and not fm.needs_review) as path
              from local_folder lf join account a on a.id = lf.account_id
              left join folder_map fm on fm.account_id = lf.account_id and fm.local_folder_id = lf.id
              left join folder f on f.account_id = fm.account_id and f.path = fm.server_path
@@ -1035,14 +1080,6 @@ impl AccountBook {
     }
 
     pub(crate) async fn change_folder(&self, address: &str, server_path: &str, yerel: &str, expected: Option<&str>) -> Result<(), String> {
-        self.write_folder_link(address, server_path, yerel, expected, false).await
-    }
-
-    pub(crate) async fn link_created_folder(&self, address: &str, server_path: &str, name: &str) -> Result<(), String> {
-        self.write_folder_link(address, server_path, name, Some(""), true).await
-    }
-
-    async fn write_folder_link(&self, address: &str, server_path: &str, yerel: &str, expected: Option<&str>, create_local: bool) -> Result<(), String> {
         let mut tx = self.pool.begin().await.map_err(|_| "Eşleştirme kaydedilemedi.".to_string())?;
         let id = Self::lock_account(&mut tx, address).await?;
         let found: bool = sqlx::query_scalar("select exists (select 1 from folder where account_id = $1 and path = $2 and present and selectable)")
@@ -1056,11 +1093,7 @@ impl AccountBook {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| "esleme yazilamadi".to_string())?;
-        let (local, role) = match local {
-            Some(local) => local,
-            None if create_local => (Self::insert_local_folder(&mut tx, id, yerel).await?, None),
-            None => return Err("Yerel klasör bulunamadı.".into()),
-        };
+        let (local, role) = local.ok_or("Yerel klasör bulunamadı.")?;
         let links: Vec<(String, i64, bool)> = sqlx::query_as(
             "select fm.server_path, fm.local_folder_id, fm.needs_review from folder_map fm
              join local_folder lf on lf.id = fm.local_folder_id and lf.account_id = fm.account_id
@@ -1071,7 +1104,6 @@ impl AccountBook {
         }
         let current = links.iter().find(|(_, owner, needs_review)| *owner == local && !needs_review)
             .map(|(path, _, _)| path.as_str()).unwrap_or("");
-        if create_local && current == server_path { return Ok(()); }
         if expected.is_some_and(|path| path != current) { return Err("Eşleştirme değişti. Sayfayı yenileyin.".into()); }
         sqlx::query("delete from folder_map where account_id = $1 and local_folder_id = $2 and server_path <> $3")
             .bind(id).bind(local).bind(server_path)

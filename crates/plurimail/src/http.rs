@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 
-use crate::accounts::{AccountBook, OAuthApp, Provider};
+use crate::accounts::{AccountBook, OAuthApp, Provider, TRASH_FOLDER_LABEL};
 use crate::session::{Login, Security};
 
 #[derive(Clone)]
@@ -314,12 +314,12 @@ async fn render_account_settings(
     posted: Option<&AccountForm>, notice: &str, error: bool,
 ) -> Result<axum::response::Html<String>, StatusCode> {
     let accounts = book.displayed_states().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let Some(address) = requested.or_else(|| accounts.first().map(|(address, _)| address.as_str())) else {
+    let Some(address) = requested.or_else(|| accounts.first().map(|row| row.0.as_str())) else {
         let content = "<p>Bağlantı ayarlarını görmek için <a href=\"/hesap-ekle\">bir hesap ekleyin</a>.</p>";
         return Ok(axum::response::Html(settings_document(None, notice, error, None, Some(ExtraSettings::Accounts(content)))));
     };
-    let (_, status) = accounts.iter().find(|(name, _)| name == address).ok_or(StatusCode::NOT_FOUND)?;
-    let options = accounts.iter().map(|(name, _)| format!("<option value=\"{}\"{}>{}</option>",
+    let (_, status, _, _) = accounts.iter().find(|row| row.0 == address).ok_or(StatusCode::NOT_FOUND)?;
+    let options = accounts.iter().map(|(name, _, _, _)| format!("<option value=\"{}\"{}>{}</option>",
         escape_attr(name), if name == address { " selected" } else { "" }, escape(name))).collect::<String>();
     let issue = setup.imap_issues.get(address).map(|issue| format!(
         "<p class=\"form-not hata\">Son IMAP sorunu · {}</p>", escape(&issue)
@@ -528,9 +528,6 @@ async fn folder_settings_page(State(gate): State<Gate>, headers: axum::http::Hea
         Some("kaldirildi") => "Klasör bağlantısı kaldırıldı.",
         Some("yerel") => "Yerel klasör oluşturuldu.",
         Some("yerel-silindi") => "Yerel klasör silindi.",
-        Some("sunucu") => "Sunucu klasörü oluşturuldu.",
-        Some("sunucu-bagli") => "Sunucu klasörü oluşturuldu ve bağlandı.",
-        Some("zaten-bagli") => "Klasör zaten bağlı.",
         Some("yenilendi") => "Klasör listesi yenilendi.",
         _ if query.ilk.is_some() => "Hesap eklendi. İsterseniz klasörlerini şimdi eşleştirin.",
         _ => "",
@@ -573,7 +570,6 @@ async fn render_folder_settings(
           <span id=\"klasor-hesap-ipucu\" hidden>Hesap seçildiğinde klasör ayarları açılır.</span></form>
         <div class=\"klasor-islemleri\"><form method=\"post\" action=\"/klasor-yenile\">{account_fields}
           <button class=\"dugme\" aria-label=\"Sunucu listesini yenile\">Yenile</button></form>
-          <button class=\"dugme\" id=\"klasor-olustur-ac\" type=\"button\" data-dialog=\"klasor-olustur-dialog\" aria-haspopup=\"dialog\">Yeni posta klasörü</button>
           {delete_button}{skip}</div></section>");
     html.push_str("<section class=\"ayar-grubu esleme-karti\" aria-label=\"Klasör eşleştirmeleri\">");
     if remote.is_empty() {
@@ -615,15 +611,6 @@ async fn render_folder_settings(
         html.push_str("</form>");
     }
     html.push_str("</section>");
-    let _ = write!(html, "<dialog id=\"klasor-olustur-dialog\" aria-labelledby=\"klasor-olustur-baslik\" aria-describedby=\"klasor-olustur-aciklama\">
-        <form method=\"post\" action=\"/klasor-olustur\">{account_fields}
-            <h2 id=\"klasor-olustur-baslik\">Yeni posta klasörü</h2>
-            <label for=\"yeni-posta-klasoru\">Klasör adı</label>
-            <input id=\"yeni-posta-klasoru\" name=\"ad\" required autofocus>
-            <p id=\"klasor-olustur-aciklama\">Klasör bu hesabın posta sunucusunda açılır ve PluriMail’e bağlanır.</p>
-            <div class=\"dialog-islemleri\"><button class=\"dugme\" data-dialog-close type=\"button\">Vazgeç</button>
-                <button class=\"dugme birincil\" type=\"submit\">Oluştur ve bağla</button></div>
-        </form></dialog>");
     if !deletable.is_empty() {
         let _ = write!(html, "<dialog id=\"klasor-sil-dialog\" aria-labelledby=\"klasor-sil-baslik\">
             <form method=\"post\" action=\"/klasor-sil\">{account_fields}
@@ -989,6 +976,33 @@ fn session_token(headers: &axum::http::HeaderMap) -> Option<&str> {
                 part.strip_prefix("oturum=")
             })
         })
+}
+
+#[derive(Deserialize)]
+struct SidebarOrder {
+    onceki: Vec<String>,
+    hesaplar: Vec<String>,
+}
+
+async fn save_sidebar_order(
+    State(gate): State<Gate>, headers: axum::http::HeaderMap, Json(order): Json<SidebarOrder>,
+) -> Result<StatusCode, StatusCode> {
+    if !known(&gate, &headers).await { return Err(StatusCode::UNAUTHORIZED); }
+    let setup = gate.setup.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+    let _write = gate.account_writes.lock().await;
+    let book = setup.book().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let (rows, _) = book.sidebar_states().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let current: Vec<_> = rows.into_iter().map(|(address, _)| address).collect();
+    if current == order.hesaplar { return Ok(StatusCode::NO_CONTENT); }
+    if current != order.onceki { return Err(StatusCode::CONFLICT); }
+
+    let mut expected: Vec<_> = current.iter().collect();
+    let mut submitted: Vec<_> = order.hesaplar.iter().collect();
+    expected.sort_unstable();
+    submitted.sort_unstable();
+    if expected != submitted { return Err(StatusCode::BAD_REQUEST); }
+    book.set_sidebar_order(&order.hesaplar).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn logo() -> impl IntoResponse {
@@ -1453,9 +1467,10 @@ async fn oauth_finish(State(gate): State<Gate>, headers: axum::http::HeaderMap, 
         let address = &request.address;
         let first = book.connection(address).await?.is_none();
         book.add_oauth(address, request.provider, tokens, request.receive_only).await?;
-        refresh_added_account(setup, &book, address).await;
-        Ok(if first { format!("{}&ilk=1", folder_settings_url(address)) }
-            else { format!("{}&sonuc=baglandi", account_settings_url(address)) })
+        let folders_bound = refresh_added_account(setup, &book, address, first).await;
+        Ok(if !first { format!("{}&sonuc=baglandi", account_settings_url(address)) }
+            else if folders_bound { format!("/?hesap={}&sonuc=hesap-eklendi", query_value(address)) }
+            else { format!("{}&ilk=1", folder_settings_url(address)) })
     }.await;
     match outcome {
         Ok(location) => axum::response::Redirect::to(&location).into_response(),
@@ -2010,122 +2025,6 @@ async fn export_letter(State(gate): State<Gate>, headers: axum::http::HeaderMap,
     ([(axum::http::header::CONTENT_TYPE, kind.to_string()), (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}.html\"", form.mektup))], text).into_response()
 }
 
-async fn make_folder(State(gate): State<Gate>, headers: axum::http::HeaderMap, body: axum::body::Body) -> impl IntoResponse {
-    if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
-    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else { return StatusCode::BAD_REQUEST.into_response(); };
-    let Ok(form) = form_from::<FolderForm>(&bytes) else { return StatusCode::BAD_REQUEST.into_response(); };
-    let Some(setup) = gate.setup.as_ref() else { return StatusCode::NOT_FOUND.into_response(); };
-    let Ok(book) = setup.book().await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-    let address = form.hesap.trim();
-    let path = form.ad.as_str();
-    if address.is_empty() || path.trim().is_empty() || path.contains(['\r', '\n', '\0']) || path.eq_ignore_ascii_case("INBOX") {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let local = form.yerel.as_deref().filter(|name| !name.is_empty());
-    let result = create_remote_folder(&book, address, path, local).await;
-    folder_result(&gate, &headers, form.ayar.is_some() || !wants_json(&headers), address, result).await
-}
-
-async fn create_remote_inventory(book: &crate::accounts::AccountBook, address: &str, path: &str) -> Result<Vec<crate::session::RemoteFolder>, String> {
-    let login = book.imap_login(address).await?.ok_or("Hesap bulunamadı.")?;
-    if crate::engine::create_folder(&login, path).await.is_err() {
-        let _ = book.refresh_folders(address).await;
-        return Err("Klasör oluşturma doğrulanamadı. Sunucu listesini kontrol edin.".into());
-    }
-    let folders = book.refresh_folders(address).await.map_err(|_| "Sunucu klasörü oluşturuldu. Bağlamak için listeyi yenileyin.")?;
-    crate::schedule::request_sync(address);
-    Ok(folders)
-}
-
-async fn create_remote_folder(book: &crate::accounts::AccountBook, address: &str, path: &str, local: Option<&str>) -> Result<&'static str, String> {
-    if let Some(name) = local && !book.folder_settings(address).await?.iter().any(|folder| folder.ad == name && folder.bindings.is_empty()) {
-        return Err("Boş bir yerel klasör seçin.".into());
-    }
-    let folders = create_remote_inventory(book, address, path).await?;
-    if let Some(name) = local {
-        if !folders.iter().any(|folder| folder.path == path && folder.selectable) {
-            return Err("Sunucu klasörü oluşturuldu. Bağlamak için listeden sunucunun döndürdüğü yolu seçin.".into());
-        }
-        book.change_folder(address, path, name, Some("")).await
-            .map_err(|error| format!("Sunucu klasörü oluşturuldu. {error}"))?;
-        return Ok("sunucu-bagli");
-    }
-    Ok("sunucu")
-}
-
-async fn make_linked_folder(State(gate): State<Gate>, headers: axum::http::HeaderMap, Form(form): Form<CreateLinkedFolderForm>) -> impl IntoResponse {
-    if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
-    let address = form.hesap.trim();
-    if address.is_empty() { return StatusCode::BAD_REQUEST.into_response(); }
-    let Some(setup) = gate.setup.as_ref() else { return StatusCode::NOT_FOUND.into_response(); };
-    let Ok(book) = setup.book().await else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
-    let result = create_linked_folder(&book, address, &form.ad).await;
-    folder_result(&gate, &headers, form.ayar.is_some(), address, result).await
-}
-
-fn server_folder_name(name: &str) -> String {
-    let ascii: String = name.chars().map(|letter| match letter {
-        'ç' | 'Ç' => 'c',
-        'ğ' | 'Ğ' => 'g',
-        'ı' | 'İ' => 'i',
-        'ö' | 'Ö' => 'o',
-        'ş' | 'Ş' => 's',
-        'ü' | 'Ü' => 'u',
-        letter if letter.is_ascii_alphanumeric() => letter.to_ascii_lowercase(),
-        _ => ' ',
-    }).collect();
-    ascii.split_ascii_whitespace().collect::<Vec<_>>().join("-")
-}
-
-async fn create_linked_folder(book: &crate::accounts::AccountBook, address: &str, name: &str) -> Result<&'static str, String> {
-    let display = name.trim();
-    let leaf = server_folder_name(display);
-    if leaf == "inbox" { return Err("INBOX ayrılmış bir klasör adıdır. Farklı bir ad girin.".into()); }
-    if leaf.is_empty() || name.chars().any(char::is_control) {
-        return Err("Klasör adında Türkçe veya İngilizce harf ya da rakam kullanın.".into());
-    }
-    let inventory = book.refresh_folders(address).await?;
-    let locals = book.folder_settings(address).await?;
-    let local = locals.iter().find(|folder| folder.ad == display);
-    let separator = inventory.iter().find(|folder| folder.path == "INBOX")
-        .and_then(|folder| folder.separator.as_deref()).filter(|separator| !separator.is_empty());
-    if separator.is_some_and(|separator| leaf.contains(separator)) {
-        return Err("Bu ad, sunucunun klasör ayırıcısını içeriyor. Farklı bir ad girin.".into());
-    }
-    let mut prefix = String::new();
-    if let Some(separator) = separator {
-        let inbox_prefix = format!("INBOX{separator}");
-        let mut other = inventory.iter().filter(|folder| folder.selectable && folder.path != "INBOX").peekable();
-        if other.peek().is_some() && other.all(|folder| folder.path.starts_with(&inbox_prefix)) {
-            prefix = inbox_prefix;
-        }
-    }
-    for folder in &inventory {
-        let Some(relative) = folder.path.strip_prefix(&prefix) else { continue };
-        let nested = folder.separator.as_deref().is_some_and(|separator| !separator.is_empty() && relative.contains(separator));
-        if nested || server_folder_name(relative) != leaf { continue; }
-        if folder.selectable && local.is_some_and(|local| local.path.as_deref() == Some(folder.path.as_str())) {
-            return Ok("zaten-bagli");
-        }
-        return Err("Bu adla bir sunucu klasörü zaten var. Klasör listesinden mevcut klasörü bağlayın veya farklı bir ad girin.".into());
-    }
-    if local.is_some_and(|folder| !folder.bindings.is_empty()) {
-        return Err("Bu yerel ad başka bir sunucu klasörüne bağlı. Farklı bir ad girin.".into());
-    }
-    if let Some(role) = local.and_then(|folder| folder.role.as_deref())
-        && inventory.iter().any(|folder| folder.selectable && folder.role == Some(role)) {
-        return Err("Sunucuda bu işlev için bir klasör var. Klasör listesinden mevcut klasörü bağlayın.".into());
-    }
-    let path = format!("{prefix}{leaf}");
-    let folders = create_remote_inventory(book, address, &path).await?;
-    let Some(folder) = folders.iter().find(|folder| folder.path == path && folder.selectable) else {
-        return Err("Sunucu klasörü oluşturuldu. Bağlamak için listeden sunucunun döndürdüğü klasörü seçin.".into());
-    };
-    book.link_created_folder(address, &folder.path, display).await
-        .map_err(|error| format!("Sunucu klasörü oluşturuldu. {error}"))?;
-    Ok("sunucu-bagli")
-}
-
 async fn drop_letter(State(gate): State<Gate>, headers: axum::http::HeaderMap, body: axum::body::Body) -> impl IntoResponse {
     if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
     let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else { return StatusCode::BAD_REQUEST.into_response(); };
@@ -2205,7 +2104,7 @@ async fn restore_letter(State(gate): State<Gate>, headers: axum::http::HeaderMap
     };
     let moved = crate::engine::move_with_login(&login, &mail, address, source, form.gecerlilik, form.mektup, &target).await.is_ok();
     let word = if moved { "geri" } else { "kaldi" };
-    (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, format!("/?hesap={}&klasor={}&sonuc={word}", query_value(address), query_value("Çöp Kutusu")))]).into_response()
+    (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, format!("/?hesap={}&klasor={}&sonuc={word}", query_value(address), query_value(TRASH_FOLDER_LABEL)))]).into_response()
 }
 
 async fn empty_trash(State(gate): State<Gate>, headers: axum::http::HeaderMap, body: axum::body::Body) -> impl IntoResponse {
@@ -2220,7 +2119,7 @@ async fn empty_trash(State(gate): State<Gate>, headers: axum::http::HeaderMap, b
     let Ok(mail) = setup.mailbox().await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
     let word = if let Ok(Some(login)) = book.imap_login(&form.adres).await
         && crate::engine::empty_folder(&login, &mail, &form.adres, &cop).await.is_ok() { "silindi" } else { "kaldi" };
-    (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, format!("/?hesap={}&klasor={}&sonuc={word}", query_value(&form.adres), query_value("Çöp Kutusu")))]).into_response()
+    (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, format!("/?hesap={}&klasor={}&sonuc={word}", query_value(&form.adres), query_value(TRASH_FOLDER_LABEL)))]).into_response()
 }
 
 async fn drop_account(
@@ -2318,19 +2217,21 @@ async fn add_account(
         }
         return accounts_page(&gate, &error, &Filled { error: true, ..filled }, &AccountQuery::default()).await.into_response();
     }
-    refresh_added_account(setup, &book, address).await;
-    let folders = first_connection.then(|| format!("{}&ilk=1", folder_settings_url(address)));
+    let folders_bound = refresh_added_account(setup, &book, address, first_connection).await;
+    let folders = (first_connection && !folders_bound).then(|| format!("{}&ilk=1", folder_settings_url(address)));
     if wants_json(&headers) { return Json(serde_json::json!({"sonuc": "hesap eklendi", "ayar": folders})).into_response(); }
     let location = folders.unwrap_or_else(|| format!("/?hesap={}&sonuc=hesap-eklendi", query_value(address)));
     (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, format!("{location}#"))], "hesap eklendi").into_response()
 }
 
-async fn refresh_added_account(setup: &Arc<crate::setup::Setup>, book: &AccountBook, address: &str) {
-    let _ = tokio::time::timeout(crate::engine::wait(), book.refresh_folders(address)).await;
+async fn refresh_added_account(setup: &Arc<crate::setup::Setup>, book: &AccountBook, address: &str, first: bool) -> bool {
+    let refreshed = tokio::time::timeout(crate::engine::wait(), book.refresh_folders(address)).await;
+    let folders_bound = first && matches!(refreshed, Ok(Ok(_))) && book.standard_folders_bound(address).await.unwrap_or(false);
     let setup = Arc::clone(setup);
     crate::schedule::stop_account(address).await;
     let address = address.to_owned();
     tokio::spawn(async move { crate::schedule::start_saved(&setup, &address).await; });
+    folders_bound
 }
 
 #[derive(Default)]
@@ -2387,6 +2288,7 @@ struct PageContext {
     mail: Option<crate::mailbox::Box>,
     rows: Vec<(String, String)>,
     current: String,
+    default_account: String,
 }
 
 const ALL_INBOXES: &str = "Tüm Gelen Kutuları";
@@ -2429,17 +2331,17 @@ impl<'a> LetterSource<'a> {
 }
 
 async fn page_context(gate: &Gate, chosen: Option<&str>) -> Result<PageContext, StatusCode> {
-    let (book, mail, rows) = match gate.setup.as_ref() {
+    let (book, mail, rows, default_account) = match gate.setup.as_ref() {
         Some(setup) => {
             let book = setup.book().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            let rows = book.displayed_states().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            (Some(book), Some(setup.mailbox().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?), rows)
+            let (rows, default_account) = book.sidebar_states().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            (Some(book), Some(setup.mailbox().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?), rows, default_account)
         }
-        None => (None, None, Vec::new()),
+        None => (None, None, Vec::new(), String::new()),
     };
     let current = chosen.filter(|address| rows.iter().any(|row| row.0 == *address))
-        .or_else(|| rows.first().map(|row| row.0.as_str())).unwrap_or_default().to_string();
-    Ok(PageContext { book, mail, rows, current })
+        .unwrap_or(&default_account).to_string();
+    Ok(PageContext { book, mail, rows, current, default_account })
 }
 
 async fn page_part(gate: &Gate, query: &AccountQuery, part: PagePart) -> Result<axum::response::Html<String>, StatusCode> {
@@ -2592,6 +2494,8 @@ async fn accounts_page(gate: &Gate, notice: &str, filled: &Filled, query: &Accou
     let heading = if options.search.is_some() { "Arama sonuçları".to_owned() } else if scope.account.is_none() { ALL_INBOXES.to_owned() } else { scope.folder.to_owned() };
     let html = include_str!("hesap.html")
         .replace("{{hesaplar}}", &accounts)
+        .replace("{{hesap-sirala-gizli}}", if page.rows.len() > 1 { "" } else { " hidden" })
+        .replace("{{varsayilan-hesap}}", &escape_attr(&page.default_account))
         .replace("{{gonderim-adresleri}}", &sender_options)
         .replace("{{klasorler}}", &folders)
         .replace("{{epostalar}}", &letters)
@@ -2906,6 +2810,7 @@ fn router(gate: Gate) -> Router {
         .route("/bul", post(find_servers))
         .route("/hesap-ekle", get(add_page))
         .route("/hesap", post(add_account))
+        .route("/hesap-sirala", post(save_sidebar_order))
         .route("/oauth/baslat", post(oauth_start))
         .route("/oauth/donus", get(oauth_return).post(oauth_finish))
 .route("/hesap-sil", post(drop_account))
@@ -2914,8 +2819,6 @@ fn router(gate: Gate) -> Router {
         .route("/cop-bosalt", post(empty_trash))
         .route("/geri", post(restore_letter))
         .route("/tasi", post(move_letter))
-        .route("/klasor", post(make_folder))
-        .route("/klasor-olustur", post(make_linked_folder))
         .route("/klasor-ekle", post(add_local_folder))
         .route("/klasor-sil", post(delete_local_folder))
         .route("/klasor-bagla", post(map_folder))
@@ -3086,14 +2989,6 @@ struct ExportQuery {
 
 #[derive(Deserialize)]
 struct FolderForm {
-    hesap: String,
-    ad: String,
-    ayar: Option<String>,
-    yerel: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct CreateLinkedFolderForm {
     hesap: String,
     ad: String,
     ayar: Option<String>,

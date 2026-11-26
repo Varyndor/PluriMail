@@ -379,7 +379,8 @@ sqlx::query("alter table mail_row add column if not exists body_ready boolean no
          select a.id, f.ad, true, f.sira from account a
          cross join (values ('Gelen Kutusu', 0), ('Gönderilen', 1), ('Taslaklar', 2),
                             ('Çöp Kutusu', 3), ('Gereksiz', 4), ('Arşiv', 5)) as f(ad, sira)
-         where not exists (select 1 from local_folder lf where lf.account_id = a.id and lf.ad = f.ad)",
+         where not exists (select 1 from schema_version where version = 10)
+           and not exists (select 1 from local_folder lf where lf.account_id = a.id and lf.ad = f.ad)",
     )
     .execute(&mut **tx)
     .await
@@ -395,7 +396,8 @@ sqlx::query("alter table mail_row add column if not exists body_ready boolean no
         "update local_folder lf set role = defaults.role, sabit = true
          from (values ('Gelen Kutusu', 'gelen'), ('Gönderilen', 'gonderilmis'), ('Taslaklar', 'taslak'),
                       ('Çöp Kutusu', 'cop'), ('Gereksiz', 'gereksiz'), ('Arşiv', 'arsiv')) defaults(ad, role)
-         where lf.ad = defaults.ad and (lf.role is distinct from defaults.role or not lf.sabit)",
+         where not exists (select 1 from schema_version where version = 10)
+           and lf.ad = defaults.ad and (lf.role is distinct from defaults.role or not lf.sabit)",
         "create unique index if not exists local_folder_account_role on local_folder (account_id, role)",
         "create unique index if not exists local_folder_account_identity on local_folder (account_id, id)",
         "alter table folder_map add column if not exists needs_review boolean not null default false",
@@ -465,6 +467,53 @@ sqlx::query("alter table mail_row add column if not exists body_ready boolean no
         ] {
             sqlx::query(statement).execute(&mut **tx).await.map_err(|_| "OAuth sağlayıcı şeması kurulamadı.".to_string())?;
         }
+    }
+    migrate_folder_defaults(tx).await?;
+    migrate_sidebar_order(tx).await
+}
+
+async fn migrate_folder_defaults(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), String> {
+    let migrated: bool = sqlx::query_scalar("select exists(select 1 from schema_version where version = 10)")
+        .fetch_one(&mut **tx).await.map_err(|_| "Standart klasör şema sürümü okunamadı.")?;
+    if migrated { return Ok(()); }
+
+    sqlx::query("alter table account add column if not exists folder_setup_pending boolean not null default false")
+        .execute(&mut **tx).await.map_err(|_| "Otomatik klasör bağlantısı alanı eklenemedi.")?;
+
+    for (role, name) in [("cop", crate::accounts::TRASH_FOLDER_LABEL), ("gereksiz", crate::accounts::JUNK_FOLDER_LABEL)] {
+        sqlx::query(
+            "update local_folder custom set ad = (
+                select format('%s (özel klasör %s)', $2::text, n)
+                from generate_series(1, (select count(*) + 1 from local_folder where account_id = custom.account_id)) n
+                where not exists (select 1 from local_folder used where used.account_id = custom.account_id
+                                  and used.ad = format('%s (özel klasör %s)', $2::text, n))
+                order by n limit 1
+             ) from local_folder standard
+             where standard.account_id = custom.account_id and standard.role = $1
+               and custom.id <> standard.id and custom.ad = $2",
+        ).bind(role).bind(name).execute(&mut **tx).await.map_err(|_| "Aynı adlı özel klasör korunamadı.")?;
+        sqlx::query("update local_folder set ad = $2 where role = $1 and ad <> $2")
+            .bind(role).bind(name).execute(&mut **tx).await.map_err(|_| "Standart klasör adı güncellenemedi.")?;
+    }
+
+    sqlx::query("insert into schema_version (version) values (10)")
+        .execute(&mut **tx).await.map_err(|_| "Standart klasör şema sürümü yazılamadı.".to_string())?;
+    Ok(())
+}
+
+async fn migrate_sidebar_order(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), String> {
+    let migrated: bool = sqlx::query_scalar("select exists(select 1 from schema_version where version = 11)")
+        .fetch_one(&mut **tx).await.map_err(|_| "Hesap sırası şema sürümü okunamadı.")?;
+    if migrated { return Ok(()); }
+
+    for statement in [
+        "alter table account add column sidebar_position bigint",
+        "update account set sidebar_position = ordered.position
+         from (select id, row_number() over (order by address) as position from account) ordered
+         where account.id = ordered.id",
+        "insert into schema_version (version) values (11)",
+    ] {
+        sqlx::query(statement).execute(&mut **tx).await.map_err(|_| "Hesap sırası şeması kurulamadı.")?;
     }
     Ok(())
 }

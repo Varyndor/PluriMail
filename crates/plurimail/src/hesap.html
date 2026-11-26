@@ -106,6 +106,9 @@ nav[aria-label="klasörler"] a:focus-visible { outline-offset: -2px; }
   flex: none; max-height: 50%;
   margin-top: .8rem; padding-top: .75rem; border-top: 1px solid rgba(255, 255, 255, .3);
 }
+.hesap-baslik { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: 0 .62rem .4rem; }
+.hesap-baslik .nav-baslik { margin: 0; }
+#hesap-sirala-ac { min-height: 2rem; padding: .25rem .55rem; font-size: .79rem; }
 .accounts a, .folders a { display: flex; gap: .6rem; align-items: center; min-height: 2.5rem; padding: .45rem .65rem; border: 1px solid transparent; border-radius: 9px; color: #fff; text-decoration: none; }
 .ortak-kutu a { background: rgba(0, 22, 95, .16); font-weight: 700; }
 .accounts a:hover, .folders a:hover { background: rgba(0, 22, 95, .25); }
@@ -234,6 +237,14 @@ dialog label { display: grid; gap: .25rem; min-width: 0; color: var(--ink-soft);
 dialog input:not([type=checkbox]), dialog textarea, dialog select { width: 100%; min-width: 0; padding: .5rem .65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font-weight: 400; }
 dialog [aria-invalid="true"] { border-color: #a62c24 !important; }
 .dialog-araclari { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
+.hesap-sira-listesi { display: grid; gap: .3rem; max-height: 45dvh; overflow: auto; list-style: none; margin: 0; padding: .25rem; }
+.hesap-sira-listesi li { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto auto; align-items: center; gap: .35rem; padding: .3rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper-soft); }
+.hesap-sira-listesi [data-birak="once"] { box-shadow: inset 0 2px var(--primary); }
+.hesap-sira-listesi [data-birak="sonra"] { box-shadow: inset 0 -2px var(--primary); }
+.hesap-sira-listesi .dugme { padding-inline: .65rem; }
+.hesap-sira-adres { overflow-wrap: anywhere; }
+.hesap-sira-tutacak { cursor: grab; color: var(--muted); text-align: center; user-select: none; }
+#hesap-sira-hata { color: #a62c24; }
 .form-not { padding: .6rem .7rem; background: #e1f7fc; border-radius: 8px; color: #0130ac; }
 .hesap-form { display: grid; gap: .7rem; }
 .hesap-form[hidden] { display: none; }
@@ -356,8 +367,11 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
     <div class="nav-listeleri">
       <div class="folders">{{klasorler}}</div>
       <div class="hesap-grubu">
-        <h2 class="nav-baslik">Hesaplar</h2>
-        <ul class="accounts">{{hesaplar}}</ul>
+        <div class="hesap-baslik">
+          <h2 id="hesaplar-baslik" class="nav-baslik">Hesaplar</h2>
+          <button class="dugme" id="hesap-sirala-ac" type="button" aria-haspopup="dialog"{{hesap-sirala-gizli}}>Sırala</button>
+        </div>
+        <ul class="accounts" aria-labelledby="hesaplar-baslik" data-varsayilan-hesap="{{varsayilan-hesap}}">{{hesaplar}}</ul>
       </div>
     </div>
   </nav>
@@ -427,6 +441,27 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
       <button class="dugme tehlike" type="submit">Hesabı kaldır</button>
     </div>
   </form>
+</dialog>
+<dialog id="hesap-sirala" aria-labelledby="hesap-sirala-baslik">
+  <h2 id="hesap-sirala-baslik">Hesapları sırala</h2>
+  <p>Hesapları sürükleyin veya ok düğmeleriyle taşıyın.</p>
+  <form>
+    <ol class="hesap-sira-listesi" aria-label="Hesap sırası"></ol>
+    <p class="sr-only" role="status"></p>
+    <p id="hesap-sira-hata" role="alert" hidden></p>
+    <div class="dialog-araclari">
+      <button class="dugme birincil" type="submit" disabled>Kaydet</button>
+      <button class="dugme" type="button" data-vazgec>Vazgeç</button>
+    </div>
+  </form>
+  <template>
+    <li>
+      <span class="hesap-sira-tutacak" draggable="true" aria-hidden="true">⠿</span>
+      <span class="hesap-sira-adres"></span>
+      <button class="dugme" type="button" data-tasi="yukari">↑</button>
+      <button class="dugme" type="button" data-tasi="asagi">↓</button>
+    </li>
+  </template>
 </dialog>
 <dialog id="ekle" aria-labelledby="ekle-baslik"{{hesap-acik}}>
   <h2 id="ekle-baslik">Hesap ekle</h2>
@@ -708,6 +743,7 @@ const copuBosalt = secimAlani.querySelector("[data-islem=bosalt]");
 const aramaFormu = document.querySelector(".arama");
 const listeSecici = "ul[aria-label='e-postalar']";
 const okumaSecici = "article[data-ileti-icerigi]";
+const hesapListesi = document.querySelector(".accounts");
 const tumHesaplar = hesaplar();
 const listeBasligi = document.getElementById("liste-basligi");
 const bekliyor = document.querySelector(".okuma-bekliyor");
@@ -775,7 +811,7 @@ function baglam(adres) {
   && !searchParams.has("mektup") && tumHesaplar.length > 1);
  return {
   tumGelen,
-  hesap: tumGelen ? "" : (tumHesaplar.includes(hesap) ? hesap : tumHesaplar[0] || ""),
+  hesap: tumGelen ? "" : (tumHesaplar.includes(hesap) ? hesap : hesapListesi.dataset.varsayilanHesap),
   klasor: searchParams.get("klasor") ?? "Gelen Kutusu"
  };
 }
@@ -1276,7 +1312,135 @@ document.querySelector(".govde").addEventListener("click", function (event) {
 secimleriGuncelle();
 paneliGoster(history.state?.panel || (acikAdres.searchParams.has("mektup") ? "okuma" : "liste"));
 function hesaplar() {
- return Array.from(document.querySelectorAll(".accounts strong")).map(function (satir) { return satir.textContent.trim(); }).filter(Boolean);
+ return Array.from(hesapListesi.querySelectorAll("strong"), satir => satir.textContent.trim());
+}
+{
+ const ac = document.getElementById("hesap-sirala-ac");
+ const pencere = document.getElementById("hesap-sirala");
+ const liste = pencere.querySelector("ol");
+ const kalip = pencere.querySelector("template");
+ const duyuru = pencere.querySelector("[role=status]");
+ const hata = pencere.querySelector("[role=alert]");
+ const kaydet = pencere.querySelector("[type=submit]");
+ const vazgec = pencere.querySelector("[data-vazgec]");
+ let onceki = [];
+ let kaydediliyor = false;
+ let suruklenen = null;
+ let birakmaHedefi = null;
+
+ function dugmeleriGuncelle() {
+  const satirlar = Array.from(liste.children);
+  satirlar.forEach((satir, i) => {
+   satir.querySelector("[data-tasi=yukari]").disabled = kaydediliyor || i === 0;
+   satir.querySelector("[data-tasi=asagi]").disabled = kaydediliyor || i === satirlar.length - 1;
+  });
+  kaydet.disabled = kaydediliyor || satirlar.every((satir, i) => satir.dataset.adres === onceki[i]);
+  vazgec.disabled = kaydediliyor;
+ }
+
+ function sirayiDuyur(satir) {
+  dugmeleriGuncelle();
+  const sira = Array.from(liste.children).indexOf(satir) + 1;
+  duyuru.textContent = satir.dataset.adres + " " + sira + ". sırada.";
+ }
+
+ ac.addEventListener("click", () => {
+  onceki = hesaplar();
+  liste.replaceChildren(...onceki.map(adres => {
+   const satir = kalip.content.firstElementChild.cloneNode(true);
+   satir.dataset.adres = adres;
+   satir.querySelector(".hesap-sira-adres").textContent = adres;
+   satir.querySelector("[data-tasi=yukari]").setAttribute("aria-label", adres + " hesabını yukarı taşı");
+   satir.querySelector("[data-tasi=asagi]").setAttribute("aria-label", adres + " hesabını aşağı taşı");
+   return satir;
+  }));
+  hata.hidden = true;
+  duyuru.textContent = "";
+  dugmeleriGuncelle();
+  pencere.showModal();
+ });
+ vazgec.addEventListener("click", () => pencere.close());
+ pencere.addEventListener("cancel", event => {
+  if (kaydediliyor) event.preventDefault();
+ });
+ liste.addEventListener("click", event => {
+  const dugme = event.target.closest("[data-tasi]");
+  if (!dugme || dugme.disabled) return;
+  const satir = dugme.closest("li");
+  if (dugme.dataset.tasi === "yukari") satir.previousElementSibling.before(satir);
+  else satir.nextElementSibling.after(satir);
+  sirayiDuyur(satir);
+  (dugme.disabled ? satir.querySelector("[data-tasi]:enabled") : dugme).focus();
+ });
+
+ function birakmaIsaretiniTemizle() {
+  if (birakmaHedefi) delete birakmaHedefi.dataset.birak;
+  birakmaHedefi = null;
+ }
+ liste.addEventListener("dragstart", event => {
+  if (kaydediliyor || !event.target.matches(".hesap-sira-tutacak")) {
+   event.preventDefault();
+   return;
+  }
+  suruklenen = event.target.closest("li");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", suruklenen.dataset.adres);
+ });
+ liste.addEventListener("dragover", event => {
+  if (!suruklenen) return;
+  const hedef = event.target.closest("li");
+  birakmaIsaretiniTemizle();
+  if (!hedef || hedef === suruklenen) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  birakmaHedefi = hedef;
+  const sinir = hedef.getBoundingClientRect();
+  hedef.dataset.birak = event.clientY < sinir.top + sinir.height / 2 ? "once" : "sonra";
+ });
+ liste.addEventListener("dragleave", event => {
+  if (!liste.contains(event.relatedTarget)) birakmaIsaretiniTemizle();
+ });
+ liste.addEventListener("drop", event => {
+  if (!suruklenen || !birakmaHedefi) return;
+  event.preventDefault();
+  const satir = suruklenen;
+  if (birakmaHedefi.dataset.birak === "once") birakmaHedefi.before(satir);
+  else birakmaHedefi.after(satir);
+  suruklenen = null;
+  birakmaIsaretiniTemizle();
+  sirayiDuyur(satir);
+ });
+ liste.addEventListener("dragend", () => {
+  suruklenen = null;
+  birakmaIsaretiniTemizle();
+ });
+
+ pencere.querySelector("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (kaydet.disabled) return;
+  const hesaplar = Array.from(liste.children, satir => satir.dataset.adres);
+  kaydediliyor = true;
+  hata.hidden = true;
+  dugmeleriGuncelle();
+  const yanit = await fetch("/hesap-sirala", {
+   method: "POST",
+   headers: { "Content-Type": "application/json" },
+   body: JSON.stringify({ onceki, hesaplar })
+  }).catch(() => null);
+  kaydediliyor = false;
+  dugmeleriGuncelle();
+  if (yanit?.status !== 204) {
+   hata.textContent = yanit?.status === 409 ? "Hesap listesi veya sırası değişti. Sayfayı yenileyip tekrar deneyin."
+    : yanit?.status === 401 ? "Oturumunuz sona erdi. Yeniden giriş yapın." : "Hesap sırası kaydedilemedi. Tekrar deneyin.";
+   hata.hidden = false;
+   return;
+  }
+  const satirlar = new Map(Array.from(hesapListesi.children, (satir, i) => [onceki[i], satir]));
+  hesapListesi.append(...hesaplar.map(adres => satirlar.get(adres)));
+  tumHesaplar.splice(0, tumHesaplar.length, ...hesaplar);
+  pencere.close();
+  bildirim("Hesap sırası kaydedildi.", "basari");
+ });
 }
 const yazFormu = yaz.querySelector("form");
 const yazNotu = document.getElementById("yaz-notu");
