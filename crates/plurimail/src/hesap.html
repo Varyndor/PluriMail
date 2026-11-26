@@ -28,7 +28,7 @@
   --logo-padding: 1rem;
   --nav-min-width: calc(var(--logo-width) + var(--logo-padding) * 2);
   --nav-size: max(var(--nav-min-width), var(--sol, var(--nav-min-width)));
-  --liste-genisligi: var(--orta, clamp(19rem, 27vw, 25rem));
+  --liste-genisligi: var(--orta, clamp(26rem, 30vw, 34rem));
   --liste-bosluk: 1rem;
   --tutacak-genisligi: 5px;
   --nav: linear-gradient(155deg, #0130ac, #015df4);
@@ -130,15 +130,15 @@ nav[aria-label="klasörler"] a:focus-visible { outline-offset: -2px; }
 .okuma-panel { background: var(--paper); }
 .liste-baslik { padding: .9rem var(--liste-bosluk) .7rem; background: var(--paper-soft); border-bottom: 1px solid var(--border); }
 .liste-baslik h1 { margin: 0 0 .65rem; font-size: 1.28rem; line-height: 1.2; overflow-wrap: anywhere; }
-.liste-baslik form { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
-.liste-baslik select { flex: 1 0 auto; min-width: 0; max-width: 100%; }
+.liste-baslik form { display: flex; align-items: center; flex-wrap: nowrap; gap: .4rem; min-width: 0; }
+.liste-baslik select { flex: 1 1 auto; min-width: 7rem; max-width: 100%; }
 .liste-filtreleri {
-  display: flex; flex-wrap: wrap; gap: .15rem; min-width: 0; margin: 0; padding: .15rem;
+  display: flex; flex-wrap: nowrap; flex: 0 0 auto; gap: .15rem; min-width: 0; margin: 0; padding: .15rem;
   border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--panel);
 }
 .liste-filtreleri label { cursor: pointer; }
 .liste-filtreleri span {
-  display: flex; align-items: center; min-height: 2.1rem; padding: .25rem .55rem;
+  display: flex; align-items: center; min-height: 2.1rem; padding: .25rem .55rem; white-space: nowrap;
   border-radius: 8px; color: var(--ink-soft); font-size: .83rem; font-weight: 650;
 }
 .liste-filtreleri label:hover span { background: var(--hover); }
@@ -283,7 +283,7 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
 #yaz .form-not { margin: 0; border-radius: 0; }
 #yaz .form-not:empty { display: none; }
 @media (max-width: 1199px) {
-  .shell { --liste-genisligi: max(17rem, 35vw); --tutacak-genisligi: 0px; }
+  .shell { --liste-genisligi: max(26rem, 35vw); --tutacak-genisligi: 0px; }
   .ust { flex-direction: column; }
   .logo { flex: 0 1 auto; }
   .govde { grid-template-columns: var(--liste-genisligi) minmax(0, 1fr); }
@@ -304,6 +304,8 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
   .hesap-menu .hesap-adi { display: none; }
   .hesap-menu .hesap-kisa { display: inline; }
   .govde { grid-template-columns: minmax(0, 1fr); }
+  .liste-baslik form, .liste-filtreleri { flex-wrap: wrap; }
+  .liste-baslik select { min-width: 0; flex-basis: 6rem; }
   .shell[data-panel="liste"] .okuma-panel, .shell[data-panel="okuma"] .liste { display: none; }
   .mobil-geri { display: inline-flex; }
   .okuma-araclari { padding: .5rem .65rem; }
@@ -650,12 +652,12 @@ try { genislik = JSON.parse(localStorage.getItem("bolme")) || {}; } catch (_) {}
 const logo = document.querySelector(".mark");
 const logoAlani = document.querySelector(".logo");
 function bolmeGenisligi(bolme, deger) {
- let alt = 272;
+ let alt = 416;
  if (bolme === "sol") {
   const stil = getComputedStyle(logoAlani);
   alt = logo.getBoundingClientRect().width + parseFloat(stil.paddingLeft) + parseFloat(stil.paddingRight);
  }
- const tavan = bolme === "sol" ? Math.min(350, innerWidth - 710) : Math.min(520, innerWidth - 720);
+ const tavan = bolme === "sol" ? Math.max(alt, Math.min(350, innerWidth - 710)) : Math.max(416, Math.min(544, innerWidth - 720));
  const genislikPx = Math.max(alt, Math.min(tavan, deger));
  document.documentElement.style.setProperty("--" + bolme, genislikPx + "px");
  genislik[bolme] = genislikPx;
@@ -888,7 +890,11 @@ async function parcaGetir(adres, parca, secici, signal) {
  const istek = new URL(adres);
  istek.searchParams.set("parca", parca);
  const cevap = await fetch(istek, { signal });
- if (cevap.status !== 200) throw new Error(parca);
+ if (cevap.status === 401) {
+   location.replace("/");
+   throw new Error("oturum");
+  }
+  if (cevap.status !== 200) throw new Error(parca);
  const gecici = document.createElement("template");
  gecici.innerHTML = await cevap.text();
  const eleman = gecici.content.querySelector(secici);
@@ -952,7 +958,8 @@ async function gezin(adres, parca, gecmis = "push", satir, tekrar = false) {
   secimleriGuncelle();
   paneliGoster(panel, parca === "govde" || gecmis === "pop");
   return true;
- } catch (_) {
+ } catch (hata) {
+  if (hata?.message === "oturum") return false;
   if (sira === gezinmeSirasi) {
    history.replaceState({ panel: eskiPanel }, "", acikAdres);
    secimleriGuncelle();

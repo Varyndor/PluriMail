@@ -1,5 +1,10 @@
 # Sürüm notları
 
+## v0.0.11
+
+- Masaüstünde ileti listesi genişletildi. Filtreler ve sıralama aynı satırda yer alıyor, dar ekranlarda alt satıra geçiyor.
+- Posta kutusunda gezinirken oturum sona ererse giriş sayfası açılıyor.
+
 ## v0.0.10
 
 - Birden fazla IMAP ve SMTP hesabı için ortak gelen kutusu, arama, okunmamış ve yıldızlı filtreleri, sıralama ve sayfalama.
