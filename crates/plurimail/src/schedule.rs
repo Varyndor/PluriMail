@@ -581,7 +581,8 @@ impl HeldAccount<'_> {
         }
         let mut targets = HashMap::new();
         let mut refresh_targets = std::collections::BTreeSet::new();
-        for (folder, validity, uid, pending) in batch {
+        let mut batch = batch.into_iter().peekable();
+        while let Some((folder, validity, uid, pending)) = batch.next() {
             let target = pending.strip_prefix("move:");
             let report_move = |accepted| {
                 if let Some(target) = target {
@@ -612,6 +613,27 @@ impl HeldAccount<'_> {
                 continue;
             }
             let mut writer = SelectedWriter(session);
+            if matches!(pending.as_str(), "seen" | "-seen")
+                && batch.peek().is_some_and(|(name, generation, _, operation)| (name, *generation, operation) == (&folder, validity, &pending))
+            {
+                let mut uids = vec![uid];
+                while let Some((_, _, next, _)) = batch.next_if(|(name, generation, _, operation)| {
+                    (name, *generation, operation) == (&folder, validity, &pending)
+                }) {
+                    uids.push(next);
+                }
+                let add = pending == "seen";
+                if !engine::store_seen_batch_on(&mut writer, &self.writes, self.address, &folder, validity, &uids, add).await? {
+                    for uid in uids {
+                        match engine::store_flag_on(&mut writer, &self.writes, self.address, &folder, validity, uid, Flag::Seen, add).await {
+                            Ok(()) => {}
+                            Err(error) if error == "bayrak reddedildi" => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
+                }
+                continue;
+            }
             let result = match target {
                 Some(target) => {
                     // Taşımadan önce, henüz onaylanmamış yerel bayrakları kaynak UID'ye uygula.

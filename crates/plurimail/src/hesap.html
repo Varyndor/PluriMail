@@ -65,14 +65,25 @@ button:disabled { cursor: default; color: var(--muted); background: var(--paper-
 .logo a { display: block; flex: none; width: var(--logo-width); }
 .mark { display: block; width: 100%; height: auto; }
 .topbar { display: flex; align-items: center; gap: .8rem; justify-content: space-between; padding-block: .65rem; padding-inline: calc(var(--tutacak-genisligi) + var(--liste-bosluk)) 1.15rem; flex: 1; min-width: 0; }
-.arama { display: flex; align-items: center; flex: 0 1 var(--liste-genisligi); min-width: 0; max-width: calc(var(--liste-genisligi) - 2 * var(--liste-bosluk)); gap: .4rem; padding: .2rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--paper); }
+.liste-araclari { position: relative; display: flex; flex: 0 0 calc(var(--liste-genisligi) - 2 * var(--liste-bosluk)); min-width: 0; align-items: center; gap: .4rem; }
+.liste-menuleri { display: flex; flex: none; gap: .4rem; margin-inline-start: auto; }
+.liste-menuleri > details > summary { gap: .35rem; padding-inline: .5rem; font-size: .83rem; }
+.liste-araclari .menu { min-width: min(14rem, 100%); max-width: 100%; }
+.arama { display: flex; align-items: center; flex: 1; min-width: 0; gap: .4rem; padding: .2rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--paper); }
 .arama:focus-within { border-color: var(--primary); }
-.arama input { flex: 1; min-width: 0; background: transparent; color: var(--ink); border: 0; padding: .42rem .55rem; }
+.arama input { flex: 1; min-width: 0; background: transparent; color: var(--ink); border: 0; padding: .42rem .25rem; }
 .arama input::placeholder, textarea::placeholder { color: var(--muted); }
+.arama input::placeholder { font-size: .88rem; }
 .arama input::-webkit-search-cancel-button { display: none; }
-.arama .dugme { min-height: 2rem; padding: .33rem .55rem; font-size: .81rem; }
-.ust-araclar { display: flex; align-items: center; flex: none; gap: .5rem; }
-.hesap-menu { position: relative; flex: none; }
+.arama .dugme { min-height: 2rem; padding: .33rem .35rem; font-size: .81rem; }
+#arama-temizle { flex: none; width: 1.65rem; padding: 0; font-size: 1.15rem; }
+.ust-araclar { display: flex; align-items: center; min-width: 0; gap: .5rem; }
+.ust-araclar > a { flex: none; }
+.hesap-menu, .secim-menu { position: relative; }
+.hesap-menu { min-width: 0; }
+.hesap-menu > summary { max-width: 100%; }
+.secim-menu { flex: none; }
+.gorunum-menu summary.filtre-etkin { background: var(--selected); }
 .hesap-menu .hesap-adi { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
 .hesap-menu .hesap-kisa { display: none; }
 summary { list-style: none; white-space: nowrap; }
@@ -82,6 +93,7 @@ summary::after { content: "▾"; font-size: .82em; }
 details[open] > .menu { display: grid; }
 .menu form { margin: 0; }
 .menu .dugme { display: flex; width: 100%; text-align: start; justify-content: flex-start; border-color: transparent; }
+.klasor-menu p { margin: 0; padding: .35rem .75rem; border-bottom: 1px solid var(--border); color: var(--ink-soft); overflow-wrap: anywhere; font-size: .83rem; font-weight: 650; }
 .govde { grid-row: 2; position: relative; display: grid; grid-template-columns: var(--nav-size) var(--tutacak-genisligi) var(--liste-genisligi) var(--tutacak-genisligi) minmax(0, 1fr); min-width: 0; min-height: 0; }
 .tutacak { min-width: 0; position: relative; cursor: col-resize; border: 0; padding: 0; background: var(--border); touch-action: none; border-radius: 0; }
 .tutacak:hover, .tutacak.tutar, .tutacak:focus-visible { background: #7eade6; z-index: 2; }
@@ -132,29 +144,21 @@ nav[aria-label="klasörler"] a:focus-visible { outline-offset: -2px; }
 .liste { background: var(--panel); }
 .okuma-panel { background: var(--paper); }
 .liste-baslik { padding: .9rem var(--liste-bosluk) .7rem; background: var(--paper-soft); border-bottom: 1px solid var(--border); }
-.liste-baslik h1 { margin: 0 0 .65rem; font-size: 1.28rem; line-height: 1.2; overflow-wrap: anywhere; }
-.liste-baslik form { display: flex; align-items: center; flex-wrap: nowrap; gap: .4rem; min-width: 0; }
-.liste-baslik select { flex: 1 1 auto; min-width: 7rem; max-width: 100%; }
-.liste-filtreleri {
-  display: flex; flex-wrap: nowrap; flex: 0 0 auto; gap: .15rem; min-width: 0; margin: 0; padding: .15rem;
-  border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--panel);
-}
-.liste-filtreleri label { cursor: pointer; }
-.liste-filtreleri span {
-  display: flex; align-items: center; min-height: 2.1rem; padding: .25rem .55rem; white-space: nowrap;
-  border-radius: 8px; color: var(--ink-soft); font-size: .83rem; font-weight: 650;
-}
-.liste-filtreleri label:hover span { background: var(--hover); }
-.liste-filtreleri :checked + span { color: #0130ac; background: var(--paper); box-shadow: inset 0 0 0 1px var(--border-strong); }
-.liste-filtreleri :focus-visible + span { outline: 2px solid var(--primary-hover); outline-offset: -2px; }
-.secim-araclari { display: grid; gap: .4rem; margin-top: .65rem; padding-top: .55rem; border-top: 1px solid var(--border); font-size: .82rem; font-weight: 650; }
-.secim-ozeti, .toplu-araclar { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
-.secim-ozeti { justify-content: space-between; padding-inline: .3rem; }
-.secim-ozeti label { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
-.secim-ozeti input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--primary); cursor: pointer; }
-#secim-sayisi { color: var(--ink-soft); }
-.toplu-araclar .dugme { min-height: 2.2rem; padding-inline: .5rem; font-size: .8rem; }
-.toplu-araclar .dugme:disabled { color: var(--muted); border-color: var(--border); }
+.liste-baslik h1 { margin: 0; font-size: 1.28rem; line-height: 1.2; overflow-wrap: anywhere; }
+.gorunum-menu .menu { padding: .6rem; }
+.gorunum-menu form { display: grid; gap: .55rem; }
+.gorunum-menu form > label { display: grid; gap: .3rem; }
+.liste-filtreleri { display: grid; gap: .15rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.liste-filtreleri label { display: flex; align-items: center; gap: .5rem; min-height: 2.1rem; cursor: pointer; }
+.liste-filtreleri input { accent-color: var(--primary); }
+.liste-verisi { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.secim-araclari { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: .45rem; padding: .25rem var(--liste-bosluk); border-top: 1px solid var(--border); font-size: .82rem; }
+.secim-araclari label { display: inline-flex; min-height: 2rem; align-items: center; gap: .4rem; cursor: pointer; }
+.secim-araclari input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--primary); cursor: pointer; }
+#secim-sayisi { margin-inline-start: auto; color: var(--ink-soft); }
+#secim-sayisi:empty { margin-inline-start: 0; }
+.secim-menu > summary { min-height: 2rem; padding: .25rem .45rem; font-size: inherit; }
+.secim-menu .menu { top: auto; bottom: calc(100% + .4rem); }
 ul[aria-label="e-postalar"] { flex: 1; min-height: 0; margin: 0; padding: .35rem .45rem; list-style: none; overflow: auto; }
 .posta-satir { display: grid; grid-template-columns: 1.9rem minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--border); }
 .posta-satir:has(a[data-okundu="0"]) { background: var(--paper-soft); }
@@ -178,7 +182,7 @@ a[data-okundu="0"] .satir-isaret::before { content: ""; position: absolute; inse
 a[data-yildiz="1"] .satir-isaret::after { content: "★"; position: absolute; top: -.18rem; font-size: .8rem; }
 a[data-okundu="0"][data-yildiz="1"] .satir-isaret::before { top: .9rem; width: .3rem; height: .3rem; }
 a[data-okundu="0"] .subject { color: #0130ac; font-weight: 750; }
-.sayfa { display: flex; align-items: center; justify-content: space-between; gap: .25rem; padding: .65rem .3rem; font-size: .83rem; color: var(--ink-soft); }
+.sayfa { display: flex; flex: none; align-items: center; justify-content: space-between; gap: .25rem; padding: .35rem var(--liste-bosluk); font-size: .83rem; color: var(--ink-soft); }
 .sayfa .dugme { min-height: 2.1rem; padding-inline: .45rem; font-size: .8rem; }
 .okuma-araclari { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .65rem 1rem; border-bottom: 1px solid var(--border); background: var(--paper-soft); z-index: 4; }
 .acts { display: flex; flex: 1; flex-wrap: wrap; gap: .45rem .85rem; min-width: 0; }
@@ -237,6 +241,8 @@ dialog label { display: grid; gap: .25rem; min-width: 0; color: var(--ink-soft);
 dialog input:not([type=checkbox]), dialog textarea, dialog select { width: 100%; min-width: 0; padding: .5rem .65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font-weight: 400; }
 dialog [aria-invalid="true"] { border-color: #a62c24 !important; }
 .dialog-araclari { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
+#posta-onayi :is(h2, p) { overflow-wrap: anywhere; }
+#posta-onay-kapsami { color: var(--ink-soft); font-size: .9rem; font-weight: 650; }
 .hesap-sira-listesi { display: grid; gap: .3rem; max-height: 45dvh; overflow: auto; list-style: none; margin: 0; padding: .25rem; }
 .hesap-sira-listesi li { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto auto; align-items: center; gap: .35rem; padding: .3rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper-soft); }
 .hesap-sira-listesi [data-birak="once"] { box-shadow: inset 0 2px var(--primary); }
@@ -309,21 +315,23 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
   .bildirim { inset-inline: 1rem; width: auto; max-width: none; }
   .logo { --logo-width: clamp(8rem, 43vw, 11.25rem); padding: .48rem .75rem; }
   .mobil-yaz { display: inline-flex; }
-  .topbar { padding-block: .5rem; padding-inline-end: .7rem; gap: .45rem; }
+  .topbar { flex-wrap: wrap; justify-content: flex-end; padding: .5rem var(--liste-bosluk); gap: .45rem; }
+  .liste-araclari { flex: 0 0 100%; flex-wrap: wrap; }
+  .arama { flex: 1 1 8.5rem; }
   .ust-araclar { gap: .35rem; }
   .ust-araclar > a, .topbar .hesap-menu > summary { padding-inline: .5rem; }
   .hesap-menu .hesap-adi { display: none; }
   .hesap-menu .hesap-kisa { display: inline; }
   .govde { grid-template-columns: minmax(0, 1fr); }
-  .liste-baslik form, .liste-filtreleri { flex-wrap: wrap; }
-  .liste-baslik select { min-width: 0; flex-basis: 6rem; }
+  .liste-menuleri > details > summary { padding-inline: .4rem; font-size: .8rem; }
   .shell[data-panel="liste"] .okuma-panel, .shell[data-panel="okuma"] .liste { display: none; }
   .mobil-geri { display: inline-flex; }
   .okuma-araclari { padding: .5rem .65rem; }
   .okuma-araclari .acts { flex-basis: 100%; }
   .dugme, summary, select { min-height: 2.7rem; }
-  .liste-filtreleri span, .toplu-araclar .dugme { min-height: 2.55rem; }
+  .liste-filtreleri label, .secim-araclari label, .secim-menu > summary, .secim-menu .dugme { min-height: 2.55rem; }
   .arama .dugme { min-height: 2.45rem; }
+  .arama input::placeholder { font-size: .83rem; }
   dialog#yaz { --yaz-bosluk: .5rem; }
   #yaz menu { padding-bottom: max(.65rem, env(safe-area-inset-bottom)); }
 }
@@ -339,14 +347,42 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
     <button class="dugme mobil-yaz" type="button" data-yaz-ac aria-label="Yeni ileti">+ Yaz</button>
   </div>
   <div class="topbar">
-    <form class="arama" role="search" method="get" action="/">
-      <input type="hidden" name="hesap" value="{{secilen}}">
-      <input type="hidden" name="gorunum" disabled>
-      <label for="posta-ara" class="sr-only">Seçili hesapta ara</label>
-      <input type="search" id="posta-ara" name="ara" value="{{ara}}" placeholder="Seçili hesapta ara">
-      <button class="dugme" id="arama-temizle" type="button" hidden>Temizle</button>
-      <button class="dugme" type="submit">Ara</button>
-    </form>
+    <div class="liste-araclari">
+      <form class="arama" role="search" method="get" action="/">
+        <input type="hidden" name="hesap" value="{{secilen}}">
+        <input type="hidden" name="gorunum" disabled>
+        <label for="posta-ara" class="sr-only">Seçili hesapta ara</label>
+        <input type="search" id="posta-ara" name="ara" value="{{ara}}" placeholder="Postada ara">
+        <button class="dugme" id="arama-temizle" type="button" aria-label="Aramayı temizle" title="Aramayı temizle" hidden>×</button>
+        <button class="dugme" type="submit">Ara</button>
+      </form>
+      <div class="liste-menuleri">
+        <details class="gorunum-menu">
+          <summary>Görünüm</summary>
+          <div class="menu">
+            <form id="liste-gorunumu">
+              <fieldset class="liste-filtreleri">
+                <legend class="sr-only">İletileri filtrele</legend>
+                <label><input type="radio" name="suz" value=""{{suz-tumu}}>Tümü</label>
+                <label><input type="radio" name="suz" value="okunmamis"{{suz-okunmamis}}>Okunmamış</label>
+                <label><input type="radio" name="suz" value="yildiz"{{suz-yildiz}}>Yıldızlı</label>
+              </fieldset>
+              <label>Sıralama<select name="sirala"><option value="tarih">En yeni</option><option value="kimden">Gönderene göre</option><option value="konu">Konuya göre</option></select></label>
+            </form>
+          </div>
+        </details>
+        <details class="klasor-menu" hidden>
+          <summary id="klasor-islemlerini-ac">Klasör işlemleri</summary>
+          <div class="menu" id="klasor-islemleri" role="group" aria-labelledby="klasor-islem-kapsami">
+            <p id="klasor-islem-kapsami"></p>
+            <button class="dugme" type="button" data-islem="klasor-okundu">Tümünü okundu olarak işaretle</button>
+            <button class="dugme" type="button" data-islem="klasor-okunmadi">Tümünü okunmadı olarak işaretle</button>
+            <button class="dugme tehlike" type="button" data-islem="tumunu-sil" disabled>Tümünü çöpe taşı</button>
+            <button class="dugme tehlike" type="button" data-islem="bosalt" hidden>Çöp kutusunu boşalt</button>
+          </div>
+        </details>
+      </div>
+    </div>
     <div class="ust-araclar">
       <a class="dugme" href="/ayar">Ayarlar</a>
       <details class="hesap-menu">
@@ -380,28 +416,20 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
   <section class="liste" aria-labelledby="liste-basligi">
     <header class="liste-baslik bolum konu">
       <h1 id="liste-basligi" tabindex="-1">{{kutu-basligi}}</h1>
-      <form>
-        <fieldset class="liste-filtreleri">
-          <legend class="sr-only">İletileri filtrele</legend>
-          <label><input class="sr-only" type="radio" name="suz" value=""{{suz-tumu}}><span>Tümü</span></label>
-          <label><input class="sr-only" type="radio" name="suz" value="okunmamis"{{suz-okunmamis}}><span>Okunmamış</span></label>
-          <label><input class="sr-only" type="radio" name="suz" value="yildiz"{{suz-yildiz}}><span>Yıldızlı</span></label>
-        </fieldset>
-        <select name="sirala" aria-label="İletileri sırala"><option value="tarih">En yeni</option><option value="kimden">Gönderene göre</option><option value="konu">Konuya göre</option></select>
-      </form>
-      <div class="secim-araclari" hidden>
-        <div class="secim-ozeti">
-          <label><input id="sayfayi-sec" type="checkbox" disabled>Bu sayfayı seç</label>
-          <span id="secim-sayisi" role="status"></span>
-        </div>
-        <div class="toplu-araclar">
-          <button class="dugme tehlike" type="button" data-islem="secilen" disabled>Seçilenleri çöpe taşı</button>
-          <button class="dugme tehlike" type="button" data-islem="tumunu-sil" disabled>Tümünü çöpe taşı</button>
-          <button class="dugme tehlike" type="button" data-islem="bosalt"{{cop-gizli}}>Çöp kutusunu boşalt</button>
-        </div>
-      </div>
     </header>
-    <ul aria-label="e-postalar">{{epostalar}}</ul>
+    {{epostalar}}
+    <div class="secim-araclari" hidden>
+      <label><input id="sayfayi-sec" type="checkbox" disabled>Bu sayfayı seç</label>
+      <span id="secim-sayisi" role="status"></span>
+      <details class="secim-menu" hidden>
+        <summary>İşlemler</summary>
+        <div class="menu">
+          <button class="dugme" type="button" data-islem="secim-okundu">Okundu olarak işaretle</button>
+          <button class="dugme" type="button" data-islem="secim-okunmadi">Okunmadı olarak işaretle</button>
+          <button class="dugme tehlike" type="button" data-islem="secilen" disabled>Seçilenleri çöpe taşı</button>
+        </div>
+      </details>
+    </div>
   </section>
   <button type="button" class="tutacak" data-bolme="orta" aria-label="Posta listesi genişliğini ayarla"></button>
   <section class="okuma-panel" aria-label="İleti görünümü">
@@ -431,6 +459,15 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
 </main>
 </div>
 <p class="bildirim" role="status" aria-atomic="true">{{not}}</p>
+<dialog id="posta-onayi" aria-labelledby="posta-onay-basligi" aria-describedby="posta-onay-kapsami posta-onay-metni">
+  <h2 id="posta-onay-basligi"></h2>
+  <p id="posta-onay-kapsami" hidden></p>
+  <p id="posta-onay-metni"></p>
+  <form method="dialog" class="dialog-araclari">
+    <button class="dugme" type="submit" value="vazgec" autofocus>Vazgeç</button>
+    <button class="dugme" type="submit" value="uygula" id="posta-onay-dugmesi"></button>
+  </form>
+</dialog>
 <dialog id="sil" aria-labelledby="sil-baslik">
   <h2 id="sil-baslik">Hesabı PluriMail’den kaldır</h2>
   <p class="soru"><span>{{secilen}}</span> hesabı ile bu uygulamadaki posta kayıtları ve giden kutusu verileri kaldırılacak.</p>
@@ -618,7 +655,7 @@ document.querySelector("[data-yaz-ac]").addEventListener("click", () => acYazi("
 silAc.addEventListener("click", () => sil.showModal());
 document.getElementById("kisayol-ac").addEventListener("click", () => document.getElementById("kisayollar").showModal());
 document.addEventListener("click", function (event) {
- for (const menu of document.querySelectorAll(".menu")) {
+ for (const menu of document.querySelectorAll("details[open] > .menu")) {
   if (!menu.parentElement.contains(event.target)) menu.parentElement.open = false;
  }
  if (event.target.closest("[data-hesap-ekle]")) ekle.showModal();
@@ -734,13 +771,19 @@ document.querySelectorAll(".tutacak").forEach(function (tutacak) {
 });
 const acts = document.querySelector(".acts");
 const okunduDugmesi = document.getElementById("okundu-dugmesi");
-const listeFormu = document.querySelector(".liste-baslik form");
+const listeFormu = document.getElementById("liste-gorunumu");
+const gorunumBasligi = listeFormu.closest("details").querySelector("summary");
 const secimAlani = document.querySelector(".secim-araclari");
 const sayfaSecimi = document.getElementById("sayfayi-sec");
+const secimMenu = secimAlani.querySelector("details");
 const secilenleriTasi = secimAlani.querySelector("[data-islem=secilen]");
-const tumunuTasi = secimAlani.querySelector("[data-islem=tumunu-sil]");
-const copuBosalt = secimAlani.querySelector("[data-islem=bosalt]");
+const klasorMenuDugmesi = document.getElementById("klasor-islemlerini-ac");
+const klasorMenu = klasorMenuDugmesi.parentElement;
+const klasorIslemKapsami = document.getElementById("klasor-islem-kapsami");
+const tumunuTasi = klasorMenu.querySelector("[data-islem=tumunu-sil]");
+const copuBosalt = klasorMenu.querySelector("[data-islem=bosalt]");
 const aramaFormu = document.querySelector(".arama");
+const listeParcasi = ".liste-verisi";
 const listeSecici = "ul[aria-label='e-postalar']";
 const okumaSecici = "article[data-ileti-icerigi]";
 const hesapListesi = document.querySelector(".accounts");
@@ -748,11 +791,12 @@ const tumHesaplar = hesaplar();
 const listeBasligi = document.getElementById("liste-basligi");
 const bekliyor = document.querySelector(".okuma-bekliyor");
 const temizle = document.getElementById("arama-temizle");
+const postaOnayPenceresi = document.getElementById("posta-onayi");
 let acikAdres = new URL(location.href);
 let gezinmeSirasi = 0;
 let gezinmeIstek = null;
 let geziniliyor = false;
-let klasorTasiniyor = false;
+let topluIslemSuruyor = false;
 
 function paneliGoster(panel, odakla = false) {
  shell.dataset.panel = panel;
@@ -766,23 +810,36 @@ function paneliGoster(panel, odakla = false) {
 function secilebilirKutular() {
  return Array.from(document.querySelectorAll(listeSecici + " input[data-uid]:enabled"));
 }
+function secilenIletiler() {
+ return secilebilirKutular().filter(kutu => kutu.checked)
+  .map(kutu => mektupKimligi(kutu.parentElement.querySelector("a[data-sira]").dataset));
+}
 function secimAraclari() {
  const { hesap, klasor, tumGelen } = baglam(acikAdres);
+ const acikKlasor = document.querySelector(".folders a[aria-current='true']");
  const copKlasoru = document.querySelector(".folders [data-rol=cop]")?.dataset;
  const copte = Boolean(copKlasoru?.sunucu && copKlasoru.klasor === klasor);
  const kutular = secilebilirKutular();
  const sayi = kutular.filter(kutu => kutu.checked).length;
- sayfaSecimi.disabled = kutular.length === 0;
+ sayfaSecimi.disabled = kutular.length === 0 || topluIslemSuruyor;
  sayfaSecimi.checked = sayi > 0 && sayi === kutular.length;
  sayfaSecimi.indeterminate = sayi > 0 && sayi < kutular.length;
  document.getElementById("secim-sayisi").textContent = sayi ? sayi + " ileti seçildi" : "";
- secimAlani.hidden = !tumHesaplar.length || Boolean(acikAdres.searchParams.get("ara"));
- secilenleriTasi.disabled = !sayi || (!tumGelen && !copKlasoru?.sunucu) || klasorTasiniyor;
+ secimAlani.hidden = kutular.length === 0;
+ secimMenu.hidden = sayi === 0;
+ if (!sayi) secimMenu.open = false;
+ for (const dugme of document.querySelectorAll('[data-islem^="secim-"], [data-islem^="klasor-okun"]')) {
+  dugme.disabled = topluIslemSuruyor;
+ }
+ secilenleriTasi.disabled = !sayi || (!tumGelen && !copKlasoru?.sunucu) || topluIslemSuruyor;
  secilenleriTasi.textContent = copte ? "Seçilenleri kalıcı sil" : "Seçilenleri çöpe taşı";
  tumunuTasi.hidden = copte || tumGelen;
- tumunuTasi.disabled = !hesap || !copKlasoru?.sunucu || !document.querySelector(".folders [aria-current='true']")?.dataset.sunucu || klasorTasiniyor;
+ tumunuTasi.disabled = !hesap || !copKlasoru?.sunucu || topluIslemSuruyor;
  copuBosalt.hidden = !copte;
- copuBosalt.disabled = klasorTasiniyor;
+ copuBosalt.disabled = topluIslemSuruyor;
+ klasorMenu.hidden = !acikKlasor || (!tumGelen && !acikKlasor.dataset.sunucu);
+ if (klasorMenu.hidden) klasorMenu.open = false;
+ klasorIslemKapsami.textContent = acikKlasor?.querySelector(".klasor-adi")?.textContent || "";
 }
 
 let bildirimZamanlayici;
@@ -797,6 +854,23 @@ function bildirim(metin, durum = "bilgi") {
   bildirimZamanlayici = setTimeout(() => bildirim(""), hata ? 7000 : 3000);
  }
  return sira;
+}
+async function postaOnayi({ baslik, kapsam = "", metin, eylem, tehlikeli = false }) {
+ if (document.querySelector("dialog[open]")) return false;
+ postaOnayPenceresi.querySelector("h2").textContent = baslik;
+ const kapsamAlani = document.getElementById("posta-onay-kapsami");
+ kapsamAlani.textContent = kapsam;
+ kapsamAlani.hidden = !kapsam;
+ document.getElementById("posta-onay-metni").textContent = metin;
+ const dugme = document.getElementById("posta-onay-dugmesi");
+ dugme.textContent = eylem;
+ dugme.classList.toggle("tehlike", tehlikeli);
+ dugme.classList.toggle("birincil", !tehlikeli);
+ postaOnayPenceresi.returnValue = "vazgec";
+ postaOnayPenceresi.showModal();
+ return new Promise(coz => {
+  postaOnayPenceresi.addEventListener("close", () => coz(postaOnayPenceresi.returnValue === "uygula"), { once: true });
+ });
 }
 if (not.textContent) {
  const sonuc = new URLSearchParams(location.search).get("sonuc");
@@ -814,6 +888,9 @@ function baglam(adres) {
   hesap: tumGelen ? "" : (tumHesaplar.includes(hesap) ? hesap : hesapListesi.dataset.varsayilanHesap),
   klasor: searchParams.get("klasor") ?? "Gelen Kutusu"
  };
+}
+function ayniKapsam(bir, iki) {
+ return bir.tumGelen === iki.tumGelen && bir.hesap === iki.hesap && bir.klasor === iki.klasor;
 }
 function okumaVerisi() {
  return document.querySelector(okumaSecici + " > template.ust-acts")?.dataset;
@@ -893,8 +970,7 @@ function secimleriGuncelle() {
  const arama = aramaFormu.elements.ara.value;
  const aramaEtiketi = tumGelen ? "Tüm gelen kutularında ara" : "Seçili hesapta ara";
  aramaFormu.querySelector("label").textContent = aramaEtiketi;
- aramaFormu.elements.ara.placeholder = tumHesaplar.length ? aramaEtiketi : "Aramak için hesap ekleyin";
- aramaFormu.elements.ara.title = hesap ? hesap + " hesabında ara" : "";
+ aramaFormu.elements.ara.title = hesap ? hesap + " hesabında ara" : aramaEtiketi;
  aramaFormu.elements.ara.disabled = !tumHesaplar.length;
  aramaFormu.querySelector("[type=submit]").disabled = !tumHesaplar.length;
  temizle.hidden = !arama;
@@ -903,6 +979,7 @@ function secimleriGuncelle() {
  listeFormu.elements.sirala.value = acikAdres.searchParams.get("sirala") || "tarih";
  const filtre = acikAdres.searchParams.get("suz");
  listeFormu.elements.suz.value = filtre === "okunmamis" || filtre === "yildiz" ? filtre : "";
+ gorunumBasligi.classList.toggle("filtre-etkin", Boolean(listeFormu.elements.suz.value));
  const resimFormu = document.querySelector(okumaSecici + ' form[action="/resim"]');
  if (resimFormu?.elements.gorunum) {
   for (const alan of ["ara", "suz", "sirala", "sayfa"]) {
@@ -938,6 +1015,7 @@ async function parcaGetir(adres, parca, secici, signal) {
  return eleman;
 }
 async function gezin(adres, parca, gecmis = "push", satir, tekrar = false) {
+ if (postaOnayPenceresi.open) postaOnayPenceresi.close("vazgec");
  gezinmeIstek?.abort();
  gezinmeIstek = new AbortController();
  const { signal } = gezinmeIstek;
@@ -962,19 +1040,20 @@ async function gezin(adres, parca, gecmis = "push", satir, tekrar = false) {
    if (sira !== gezinmeSirasi) return false;
    document.querySelector(okumaSecici).replaceWith(okuma);
   } else if (parca === "liste") {
-    const liste = await parcaGetir(adres, "liste", listeSecici, signal);
+    const liste = await parcaGetir(adres, "liste", listeParcasi, signal);
    if (sira !== gezinmeSirasi) return false;
-   document.querySelector(listeSecici).replaceWith(liste);
+   document.querySelector(listeParcasi).replaceWith(liste);
   } else {
    const [liste, klasorler] = await Promise.all([
-     parcaGetir(adres, "liste", listeSecici, signal),
+     parcaGetir(adres, "liste", listeParcasi, signal),
      parcaGetir(adres, "klasor", ".folders", signal)
    ]);
    if (sira !== gezinmeSirasi) return false;
    const ilk = liste.querySelector("a[data-sira]");
     const okumaAdresi = ilk && !adres.searchParams.has("mektup") && !adres.searchParams.has("ara")
      ? mektupAdresi(adres, mektupKimligi(ilk.dataset)) : adres;
-   document.querySelector(listeSecici).replaceWith(liste);
+   klasorMenu.open = false;
+   document.querySelector(listeParcasi).replaceWith(liste);
    document.querySelector(".folders").replaceWith(klasorler);
     acikAdres = adres;
     const eskiOkuma = document.querySelector(okumaSecici);
@@ -1079,10 +1158,110 @@ async function bayrakYaz(ortak, satir, islem, baslangic) {
   bildirim(alan === "yildiz" ? "Yıldız durumu güncellenemedi." : "Okunma durumu güncellenemedi.", "hata");
  }
 }
+function okunmaKimligi(ileti) {
+ return ileti && { ...ileti, gecerlilik: Number(ileti.gecerlilik), mektup: Number(ileti.mektup) };
+}
+
+function okunmaIstegi(adres, alanlar) {
+ return fetch(adres, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(alanlar) });
+}
+
+async function okunmaGorunumunuYenile(kapsam, secilenler, acik, okundu, acikDahil) {
+ const adres = acikAdres;
+ const sira = gezinmeSirasi;
+ if (!ayniKapsam(kapsam, baglam(adres))) return;
+ if (acikDahil && ayniMektup(mektupKimligi(okumaVerisi()), acik)) bayrakGoster(acik, null, "okundu", okundu ? "1" : "0");
+ if (geziniliyor) return;
+ const [liste, klasorler] = await Promise.all([
+  parcaGetir(adres, "liste", listeParcasi),
+  parcaGetir(adres, "klasor", ".folders")
+ ]);
+ if (sira !== gezinmeSirasi || adres !== acikAdres) return;
+ const kalanSecim = secilenIletiler().filter(ileti => !secilenler.some(secilen => ayniMektup(ileti, secilen)));
+ const kaydirma = document.querySelector(listeSecici).scrollTop;
+ const yeniSayfa = liste.dataset.sayfa;
+ const sayfaDegisti = (adres.searchParams.get("sayfa") || "1") !== yeniSayfa;
+ if (sayfaDegisti) {
+  acikAdres = new URL(adres);
+  if (yeniSayfa === "1") acikAdres.searchParams.delete("sayfa");
+  else acikAdres.searchParams.set("sayfa", yeniSayfa);
+  history.replaceState(history.state, "", acikAdres);
+ }
+ document.querySelector(listeParcasi).replaceWith(liste);
+ document.querySelector(".folders").replaceWith(klasorler);
+ document.querySelector(listeSecici).scrollTop = sayfaDegisti ? 0 : kaydirma;
+ for (const kutu of secilebilirKutular()) {
+  kutu.checked = kalanSecim.some(ileti => satirEslesir(kutu.parentElement.querySelector("a[data-sira]"), ileti));
+ }
+ const okuma = mektupKimligi(okumaVerisi());
+ const satir = satirlar().find(bag => satirEslesir(bag, okuma));
+ if (satir) bayrakGoster(okuma, null, "okundu", satir.dataset.okundu);
+ secimleriGuncelle();
+}
+
+async function topluOkunma(okundu, butunKlasor) {
+ const kapsam = baglam(acikAdres);
+ const secilenler = butunKlasor ? [] : secilenIletiler();
+ if (!butunKlasor && !secilenler.length) return;
+ const acik = mektupKimligi(okumaVerisi());
+ const alanlar = { okundu, acik: okunmaKimligi(acik) };
+ const sira = gezinmeSirasi;
+ const durum = okundu ? "okundu" : "okunmadı";
+ topluIslemSuruyor = true;
+ secimAraclari();
+ try {
+  let cevap;
+  if (butunKlasor) {
+   const klasorAdi = document.querySelector(".folders a[aria-current='true'] .klasor-adi").textContent;
+   Object.assign(alanlar, kapsam.tumGelen ? { gorunum: "tum-gelen" } : { hesap: kapsam.hesap, klasor: kapsam.klasor });
+   for (let deneme = 0; deneme < 2; deneme++) {
+    const onizleme = await okunmaIstegi("/okunma/klasor", alanlar);
+    if (!onizleme.ok) throw new Error("onizleme");
+    const { sayi, onay } = await onizleme.json();
+    if (sira !== gezinmeSirasi) return;
+    if (!sayi) {
+     bildirim(`${klasorAdi} içinde okunma durumu değişecek ileti yok.`);
+     return;
+    }
+    const degisti = deneme ? "İleti kapsamı değişti. " : "";
+    const yer = kapsam.tumGelen ? klasorAdi : `${kapsam.hesap} · ${klasorAdi}`;
+    const onaylandi = await postaOnayi({
+     baslik: `Tümünü ${durum} olarak işaretle`, kapsam: yer,
+     metin: `${degisti}${sayi} ileti ${durum} olarak işaretlenecek. Bütün sayfalar ve filtre dışında kalan iletiler dahil.`,
+     eylem: okundu ? "Okundu olarak işaretle" : "Okunmadı olarak işaretle"
+    });
+    if (!onaylandi || sira !== gezinmeSirasi) return;
+    cevap = await okunmaIstegi("/okunma/klasor", { ...alanlar, onay });
+    if (cevap.status !== 409) break;
+   }
+  } else {
+   cevap = await okunmaIstegi("/okunma/secim", { ...alanlar, iletiler: secilenler.map(okunmaKimligi) });
+  }
+  if (cevap.status === 409) {
+   bildirim("İleti kapsamı değişti. İşlemi yeniden başlatın.", "hata");
+   return;
+  }
+  if (!cevap.ok) throw new Error("okunma");
+  const { sayi, acik_dahil } = await cevap.json();
+  try {
+   await okunmaGorunumunuYenile(kapsam, secilenler, acik, okundu, acik_dahil);
+  } catch (_) {
+   bildirim("Okunma durumu kaydedildi. Liste yenilenemedi.", "hata");
+   return;
+  }
+  bildirim(sayi ? `${sayi} ileti ${durum} olarak işaretlendi.` : "Seçili iletiler zaten bu durumda.", sayi ? "basari" : "bilgi");
+ } catch (_) {
+  bildirim("Okunma durumu güncellenemedi.", "hata");
+ } finally {
+  topluIslemSuruyor = false;
+  secimAraclari();
+ }
+}
+
 async function islemSonrasiListe(kaynak, hedefler) {
  const hedef = new URL(acikAdres);
  const guncel = baglam(hedef);
- if (guncel.tumGelen !== kaynak.tumGelen || guncel.hesap !== kaynak.hesap || guncel.klasor !== kaynak.klasor) return false;
+ if (!ayniKapsam(guncel, kaynak)) return false;
  const acik = mektupKimligi(okumaVerisi());
  const acikSilindi = hedefler === null || hedefler.some(ileti => ayniMektup(ileti, acik));
  if (acikSilindi) mektupSeciminiTemizle(hedef);
@@ -1120,7 +1299,7 @@ async function secilenleriSil(iletiler, baslangic, kalici, cop) {
   if (!gruplar.has(anahtar)) gruplar.set(anahtar, []);
   gruplar.get(anahtar).push(ileti);
  }
- klasorTasiniyor = true;
+ topluIslemSuruyor = true;
  secimAraclari();
  try {
   const partiler = Array.from(gruplar.values());
@@ -1146,7 +1325,7 @@ async function secilenleriSil(iletiler, baslangic, kalici, cop) {
   const hata = kalanlar.length ? kalanlar.length + " ileti taşınamadı." : "";
   bildirim([sonuc, hata].filter(Boolean).join(" "), hata ? "hata" : "basari");
  } finally {
-  klasorTasiniyor = false;
+  topluIslemSuruyor = false;
   secimAraclari();
  }
 }
@@ -1156,7 +1335,7 @@ async function klasoruCopeTasi(hesap, klasor, baslangic) {
  const sira = gezinmeSirasi;
  const adres = "/klasoru-cope-tasi";
  const alanlar = { hesap, klasor };
- klasorTasiniyor = true;
+ topluIslemSuruyor = true;
  secimAraclari();
  try {
   const cevap = await fetch(adres, postAyari(alanlar));
@@ -1167,22 +1346,26 @@ async function klasoruCopeTasi(hesap, klasor, baslangic) {
    bildirim("Bu klasörde çöpe taşınacak ileti yok.");
    return;
   }
-  const filtre = kaynak.searchParams.get("suz") ? " Filtre dışında kalan iletiler de dahil." : "";
-  const metin = `${hesap} hesabındaki ${listeBasligi.textContent} klasöründen ${sayi} ileti çöpe taşınacak.${filtre}`;
-  if (confirm(metin)) {
+  const filtre = kaynak.searchParams.get("suz") || kaynak.searchParams.get("ara") ? " Görünüm dışında kalan iletiler de dahil." : "";
+  const klasorAdi = document.querySelector(".folders a[aria-current='true'] .klasor-adi").textContent;
+  const onaylandi = await postaOnayi({
+   baslik: "Tümünü çöpe taşı", kapsam: `${hesap} · ${klasorAdi}`,
+   metin: `${sayi} ileti çöp kutusuna taşınacak.${filtre}`, eylem: "Çöpe taşı", tehlikeli: true
+  });
+  if (onaylandi && sira === gezinmeSirasi) {
    await listeyiYenile(adres, { ...alanlar, onay }, null, `${sayi} ileti çöp kutusuna alınmak üzere sıraya eklendi.`, baslangic,
     "Klasörün tamamı çöpe taşınamadı. Tekrar deneyin.", "İletiler taşıma sırasına ekleniyor…");
   }
  } catch (_) {
   if (sira === gezinmeSirasi) bildirim("Klasördeki iletiler sayılamadı.", "hata");
  } finally {
-  klasorTasiniyor = false;
+  topluIslemSuruyor = false;
   secimAraclari();
  }
 }
 
 document.addEventListener("click", function (event) {
- const bag = event.target.closest(".accounts a, .folders a, " + listeSecici + " a");
+ const bag = event.target.closest(".accounts a, .folders a, .sayfa a, " + listeSecici + " a");
  if (!bag || bag.hasAttribute("data-ayar") || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
  event.preventDefault();
  if (bag.matches(".accounts a")) {
@@ -1255,18 +1438,36 @@ temizle.addEventListener("click", function () {
 aramaFormu.elements.ara.addEventListener("input", function () {
  temizle.hidden = !this.value && !acikAdres.searchParams.get("ara");
 });
-document.querySelector(".govde").addEventListener("click", function (event) {
- const dugme = event.target.closest("button[data-islem]");
+document.addEventListener("click", async function (event) {
+ const dugme = event.target.closest(".govde button[data-islem], #klasor-islemleri button[data-islem]");
  const islem = dugme?.dataset.islem;
  if (!islem || geziniliyor) return;
  const baslangic = performance.now();
+ const sira = gezinmeSirasi;
  const { hesap, klasor, tumGelen } = baglam(acikAdres);
  const okuma = okumaVerisi();
+ if (klasorMenu.contains(dugme)) {
+  klasorMenu.open = false;
+  klasorMenuDugmesi.focus();
+ }
+ if (dugme.closest(".secim-menu")) {
+  secimMenu.open = false;
+  listeBasligi.focus();
+ }
+ if (islem.startsWith("secim-okun") || islem.startsWith("klasor-okun")) {
+  if (!topluIslemSuruyor) void topluOkunma(islem.endsWith("okundu"), islem.startsWith("klasor-"));
+  return;
+ }
  if (islem === "bosalt") {
   const cop = document.querySelector(".folders [data-rol=cop]")?.dataset.sunucu;
   if (!cop) return;
-  if (confirm(`${hesap} hesabının çöp kutusundaki tüm iletiler kalıcı olarak silinecek.`)) {
-   void listeyiYenile("/cop-bosalt", { adres: hesap, cop }, null, "Çöp kutusu boşaltıldı.", baslangic, "Çöp kutusu boşaltılamadı.");
+  const onaylandi = await postaOnayi({
+   baslik: "Çöp kutusunu boşalt", kapsam: hesap, metin: "Çöp kutusundaki tüm iletiler kalıcı olarak silinecek.",
+   eylem: "Çöp kutusunu boşalt", tehlikeli: true
+  });
+  if (onaylandi && sira === gezinmeSirasi) {
+   void listeyiYenile("/cop-bosalt", { adres: hesap, cop }, null, "Çöp kutusu boşaltıldı.", baslangic,
+    "Çöp kutusu boşaltılamadı.", "Çöp kutusu boşaltılıyor…");
   }
   return;
  }
@@ -1275,13 +1476,18 @@ document.querySelector(".govde").addEventListener("click", function (event) {
   return;
  }
  if (islem === "secilen") {
-  if (klasorTasiniyor) return;
-  const secim = secilebilirKutular().filter(kutu => kutu.checked);
-  if (!secim.length) return;
-  const iletiler = secim.map(kutu => mektupKimligi(kutu.parentElement.querySelector("a[data-sira]").dataset));
+  if (topluIslemSuruyor) return;
+  const iletiler = secilenIletiler();
+  if (!iletiler.length) return;
   const cop = document.querySelector(".folders [data-rol=cop]")?.dataset;
   const copte = Boolean(cop?.sunucu && cop.klasor === klasor);
-  if (copte && !confirm(secim.length + " ileti kalıcı olarak silinecek.")) return;
+  if (copte) {
+   const onaylandi = await postaOnayi({
+    baslik: "Seçilenleri kalıcı sil", kapsam: `${hesap} · ${klasor}`,
+    metin: `${iletiler.length} ileti kalıcı olarak silinecek.`, eylem: "Kalıcı sil", tehlikeli: true
+   });
+   if (!onaylandi || sira !== gezinmeSirasi) return;
+  }
   void secilenleriSil(iletiler, baslangic, copte, cop?.sunucu);
   return;
  }
@@ -1302,7 +1508,13 @@ document.querySelector(".govde").addEventListener("click", function (event) {
   }
  } else if (islem === "sil") {
   const copte = okuma.cop === okuma.klasor;
-  if (copte && !confirm("Bu ileti kalıcı olarak silinecek.")) return;
+  if (copte) {
+   const onaylandi = await postaOnayi({
+    baslik: "İletiyi kalıcı sil", kapsam: document.querySelector(okumaSecici + " h1")?.textContent,
+    metin: "Bu ileti kalıcı olarak silinecek.", eylem: "Kalıcı sil", tehlikeli: true
+   });
+   if (!onaylandi || sira !== gezinmeSirasi) return;
+  }
   void listeyiYenile("/mektup-sil", { ...ortak, cop: okuma.cop, kalici: copte ? "1" : "0" }, [ortak], copte ? "İleti kalıcı silme sırasına eklendi." : "İleti çöp kutusuna taşınıyor.", baslangic, copte ? "İleti silinemedi." : "İleti çöp kutusuna taşınamadı.");
  } else {
   const satir = satirlar().find(bag => satirEslesir(bag, ortak));

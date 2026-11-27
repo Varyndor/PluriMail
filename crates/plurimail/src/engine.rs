@@ -512,11 +512,23 @@ pub async fn store_flag_on<S: ImapWrite>(
     let sign = if ekle { "+" } else { "-" };
     let command = format!("UID STORE {uid} {sign}FLAGS ({name})");
     let accepted = lines.write_command("b1", &command, "bayrak yazılamadı").await?;
-    book.finish_flag(account, folder, validity, uid, flag, ekle, accepted).await?;
+    book.finish_flags(account, folder, validity, &[uid], flag, ekle, accepted).await?;
     if !accepted {
         return Err("bayrak reddedildi".to_string());
     }
     Ok(())
+}
+
+pub(crate) async fn store_seen_batch_on<S: ImapWrite>(
+    lines: &mut S, book: &crate::sync::Book, account: &str, folder: &str, validity: i64, uids: &[i64], add: bool,
+) -> Result<bool, String> {
+    let sign = if add { "+" } else { "-" };
+    let command = format!("UID STORE {} {sign}FLAGS (\\Seen)", uid_set(uids));
+    let accepted = lines.write_command("b1", &command, "bayrak yazılamadı").await?;
+    if accepted {
+        book.finish_flags(account, folder, validity, uids, crate::sync::Flag::Seen, add, true).await?;
+    }
+    Ok(accepted)
 }
 
 pub(crate) async fn empty_folder(login: &Login, store: &Box, account: &str, folder: &str) -> Result<(), String> {

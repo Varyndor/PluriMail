@@ -31,6 +31,31 @@ fn incoming_mail() -> String {
     format!("exists (select 1 {USABLE_MAPPINGS} where a.address = v.account and f.path = v.visible_folder and lf.role = 'gelen')")
 }
 
+#[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ReadLetter {
+    #[serde(rename = "hesap")]
+    pub account: String,
+    #[serde(rename = "klasor")]
+    pub folder: String,
+    #[serde(rename = "gecerlilik")]
+    pub validity: i64,
+    #[serde(rename = "mektup")]
+    pub uid: i64,
+}
+
+pub(crate) enum ReadScope<'a> {
+    Selected(&'a [ReadLetter]),
+    Folder { account: &'a str, local: &'a str },
+    Inboxes,
+}
+
+pub(crate) struct ReadChange {
+    pub count: i64,
+    pub snapshot: String,
+    pub accounts: Vec<String>,
+    pub includes_open: bool,
+}
+
 #[derive(sqlx::FromRow)]
 pub struct LetterHead {
     pub validity: i64,
@@ -644,6 +669,85 @@ impl Box {
         .fetch_one(&mut *transaction).await?;
         transaction.commit().await?;
         Ok(flags)
+    }
+
+    pub(crate) async fn read_locally(
+        &self, scope: ReadScope<'_>, read: bool, confirmed: Option<&str>, open: Option<&ReadLetter>,
+    ) -> Result<ReadChange, LocalEditError> {
+        let selected = match &scope { ReadScope::Selected(letters) => Some(*letters), _ => None };
+        let (account, local) = match scope {
+            ReadScope::Folder { account, local } => (Some(account), Some(local)),
+            _ => (None, None),
+        };
+        let applying = selected.is_some() || confirmed.is_some();
+        let mut transaction = self.pool.begin().await?;
+        if applying {
+            let accounts: Vec<&str> = match selected {
+                Some(letters) => letters.iter().map(|letter| letter.account.as_str()).collect(),
+                None => account.into_iter().collect(),
+            };
+            // Use the same account locks as single-letter edits and acquire them in a stable order.
+            let _: Vec<String> = sqlx::query_scalar(
+                "select address from account where $1 or address = any($2) order by address for update"
+            ).bind(selected.is_none() && account.is_none()).bind(&accounts).fetch_all(&mut *transaction).await?;
+        }
+        let sql = format!(
+            "with requested as (
+                select * from jsonb_to_recordset($1) as k(hesap text, klasor text, gecerlilik bigint, mektup bigint)
+             ), keys as (
+                select m.account, m.folder, m.uidvalidity, m.uid, m.flags from requested k
+                join message_text m on (m.account, m.folder, m.uidvalidity, m.uid) = (k.hesap, k.klasor, k.gecerlilik, k.mektup)
+                union all
+                select m.account, m.folder, m.uidvalidity, m.uid, m.flags {USABLE_MAPPINGS}
+                join message_text m on m.account = a.address and m.folder = f.path
+                where $1 is null and (($2::text is null and lf.role = 'gelen') or (a.address = $2 and lf.ad = $3))
+             ), matching as materialized (
+                select k.* from keys k left join mail_row r using (account, folder, uidvalidity, uid)
+                where k.uidvalidity > 0 and r.pending is distinct from 'drop'
+                  and (r.pending is null or r.pending not like 'move:%')
+             ), candidates as materialized (
+                select * from matching where ('seen' = any(string_to_array(flags, ','))) <> $4
+             ), summary as (
+                select count(*) as quantity, (select count(*) from matching) as matched,
+                    md5(jsonb_build_array($2, $3::text, $4::boolean,
+                        string_agg(jsonb_build_array(account, folder, uidvalidity, uid)::text, ','
+                            order by account, folder, uidvalidity, uid))::text) as snapshot
+                from candidates
+             ), queued as (
+                insert into mail_row (account, folder, uidvalidity, uid, flags, pending)
+                select account, folder, uidvalidity, uid, flags, case when $4 then 'seen' else '-seen' end
+                from candidates cross join summary
+                where ($1 is not null and matched = jsonb_array_length($1)) or snapshot = $5
+                order by account, folder, uidvalidity, uid
+                on conflict (account, folder, uidvalidity, uid) do update
+                set pending = array_to_string(array_append(
+                    array_remove(array_remove(string_to_array(mail_row.pending, ','), 'seen'), '-seen'), excluded.pending
+                ), ',')
+                where mail_row.pending <> 'drop' and mail_row.pending not like 'move:%'
+                returning account, folder, uidvalidity, uid
+             ), edited as (
+                update message_text m set flags = array_to_string(case
+                    when $4 then array_append(array_remove(string_to_array(m.flags, ','), 'seen'), 'seen')
+                    else array_remove(string_to_array(m.flags, ','), 'seen') end, ',')
+                from queued q where (m.account, m.folder, m.uidvalidity, m.uid) = (q.account, q.folder, q.uidvalidity, q.uid)
+                returning m.account
+             )
+             select quantity, matched, snapshot, (select count(*) from edited), array(select distinct account from edited),
+                exists (select 1 from matching where (account, folder, uidvalidity, uid) =
+                    ($6->>'hesap', $6->>'klasor', ($6->>'gecerlilik')::bigint, ($6->>'mektup')::bigint))
+             from summary"
+        );
+        let (count, matched, snapshot, edited, accounts, includes_open): (i64, i64, String, i64, Vec<String>, bool) =
+            sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(selected.map(sqlx::types::Json)).bind(account).bind(local).bind(read).bind(confirmed)
+                .bind(open.map(sqlx::types::Json)).fetch_one(&mut *transaction).await?;
+        if applying && (edited != count || selected.is_some_and(|letters| matched != letters.len() as i64)
+            || confirmed.is_some_and(|value| value != snapshot))
+        {
+            return Err(LocalEditError::Conflict);
+        }
+        transaction.commit().await?;
+        Ok(ReadChange { count, snapshot, accounts, includes_open })
     }
 
     pub(crate) async fn relocate_locally(

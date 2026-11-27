@@ -1,6 +1,6 @@
 # PluriMail
 
-`v0.0.13` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
+`v0.0.14` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
 
 > **Kısa cevap:** PluriMail, Rust ile yazılmış, tek çalıştırılabilir dosya olarak dağıtılan, kendi sunucunuzda çalışan ücretsiz ve açık kaynaklı bir web posta istemcisidir. Mevcut IMAP/SMTP hesaplarını tek tarayıcıda okur, arar ve gönderir. Posta sunucusu değildir; mektupları barındırmaz.
 
@@ -74,9 +74,9 @@ Paket adları ve PostgreSQL’i başlatma yöntemi dağıtımınıza göre deği
 [Sürüm sayfasında](https://github.com/Varyndor/PluriMail/releases) sisteminize uygun bir Linux paketi varsa arşivi ve `.sha256` dosyasını aynı dizine alın. Özeti doğrulayıp paketi açın. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
 
 ```bash
-sha256sum --check PluriMail-v0.0.13-linux-x86_64.tar.gz.sha256
-tar -xzf PluriMail-v0.0.13-linux-x86_64.tar.gz
-cd PluriMail-v0.0.13-linux-x86_64
+sha256sum --check PluriMail-v0.0.14-linux-x86_64.tar.gz.sha256
+tar -xzf PluriMail-v0.0.14-linux-x86_64.tar.gz
+cd PluriMail-v0.0.14-linux-x86_64
 ```
 
 ```bash
@@ -98,11 +98,11 @@ node --version
 npm --version
 ```
 
-Aşağıdaki komutlar `v0.0.13` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
+Aşağıdaki komutlar `v0.0.14` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
 
 ```bash
 cd "$HOME"
-git clone --branch v0.0.13 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
+git clone --branch v0.0.14 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
 cd plurimail-kaynak
 (cd web && npm ci && npm run build)
 cargo +1.100.0 build --release --locked -p plurimail --bins --examples

@@ -1838,6 +1838,44 @@ async fn mark_letter(State(gate): State<Gate>, headers: axum::http::HeaderMap, b
     Json(edited_letter(form.mektup, flags, folder)).into_response()
 }
 
+async fn mark_selection(State(gate): State<Gate>, headers: axum::http::HeaderMap, Json(mut form): Json<SelectionReadForm>) -> impl IntoResponse {
+    if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
+    if form.iletiler.is_empty() || form.iletiler.len() > 50 { return StatusCode::BAD_REQUEST.into_response(); }
+    for letter in &form.iletiler {
+        if let Err(status) = letter_source(&letter.account, &letter.folder, letter.validity) { return status.into_response(); }
+        if !imap_number(letter.uid) { return StatusCode::BAD_REQUEST.into_response(); }
+    }
+    form.iletiler.sort_unstable();
+    form.iletiler.dedup();
+    change_read(&gate, crate::mailbox::ReadScope::Selected(&form.iletiler), form.okundu, None, form.acik.as_ref()).await
+}
+
+async fn mark_folder(State(gate): State<Gate>, headers: axum::http::HeaderMap, Json(form): Json<FolderReadForm>) -> impl IntoResponse {
+    if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
+    let scope = match (&form.hesap, &form.klasor, form.gorunum.as_deref()) {
+        (None, None, Some("tum-gelen")) => crate::mailbox::ReadScope::Inboxes,
+        (Some(account), Some(folder), None) if !account.trim().is_empty() && !folder.is_empty() && !folder.contains(['\r', '\n', '\0']) => {
+            crate::mailbox::ReadScope::Folder { account: account.trim(), local: folder }
+        }
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    change_read(&gate, scope, form.okundu, form.onay.as_deref(), form.acik.as_ref()).await
+}
+
+async fn change_read(
+    gate: &Gate, scope: crate::mailbox::ReadScope<'_>, read: bool, confirmed: Option<&str>, open: Option<&crate::mailbox::ReadLetter>,
+) -> axum::response::Response {
+    let Some(setup) = gate.setup.as_ref() else { return StatusCode::NOT_FOUND.into_response(); };
+    let Ok(mail) = setup.mailbox().await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
+    match mail.read_locally(scope, read, confirmed, open).await {
+        Ok(result) => {
+            for account in result.accounts { crate::schedule::poke(&account); }
+            Json(serde_json::json!({"sayi": result.count, "onay": result.snapshot, "acik_dahil": result.includes_open})).into_response()
+        }
+        Err(error) => edit_status(error).into_response(),
+    }
+}
+
 fn imap_number(value: i64) -> bool {
     (1..=i64::from(u32::MAX)).contains(&value)
 }
@@ -2363,15 +2401,13 @@ async fn page_part(gate: &Gate, query: &AccountQuery, part: PagePart) -> Result<
 }
 
 async fn part_list(page: &PageContext, scope: ListScope<'_>, options: ListOptions<'_>, source: Option<LetterSource<'_>>) -> Result<axum::response::Html<String>, StatusCode> {
-    let letters = if page.rows.is_empty() {
-        String::new()
+    let rows = if page.rows.is_empty() {
+        crate::mailbox::ListedPage { rows: Vec::new(), page: 1, pages: 0 }
     } else {
         let mail = page.mail.as_ref().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
-        let rows = options.load(mail, scope).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        listed_letters(&rows, scope, options, source)
+        options.load(mail, scope).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     };
-    let letters = empty_list(letters, page, scope, options).await;
-    Ok(axum::response::Html(format!("<ul aria-label=\"e-postalar\">{letters}</ul>")))
+    Ok(axum::response::Html(render_list(&rows, page, scope, options, source).await))
 }
 
 async fn render_reading(page: &PageContext, source: Option<LetterSource<'_>>, requested: bool, wait: bool, retry: bool, scope: ListScope<'_>, options: ListOptions<'_>) -> Result<String, StatusCode> {
@@ -2465,7 +2501,7 @@ async fn accounts_page(gate: &Gate, notice: &str, filled: &Filled, query: &Accou
     } else {
         listed.rows.first().filter(|_| options.search.is_none()).and_then(LetterSource::from_row)
     };
-    let letters = empty_list(listed_letters(&listed, scope, options, source), &page, scope, options).await;
+    let letters = render_list(&listed, &page, scope, options, source).await;
     let reading = render_reading(&page, source, query.mektup.is_some(), false, false, scope, options).await?;
     let account_notice = if !filled.adres.trim().is_empty() || matches!(notice, "adres yok" | "kurulum yok" | "anahtar yok") { notice } else { "" };
     let account_error = filled.error || !account_notice.is_empty() && (account_notice.contains("kurulamadı") || account_notice.ends_with(" yok"));
@@ -2758,10 +2794,13 @@ impl<'a> ListOptions<'a> {
     }
 }
 
-fn listed_letters(result: &crate::mailbox::ListedPage, scope: ListScope<'_>, options: ListOptions<'_>, source: Option<LetterSource<'_>>) -> String {
+async fn render_list(
+    result: &crate::mailbox::ListedPage, context: &PageContext, scope: ListScope<'_>, options: ListOptions<'_>, source: Option<LetterSource<'_>>,
+) -> String {
     let (page, pages) = (result.page as usize, result.pages as usize);
-    let mut letters = result.rows.iter().map(|row| letter_row(row, scope, options, page, source)).collect::<String>();
-    if pages > 1 {
+    let letters = result.rows.iter().map(|row| letter_row(row, scope, options, page, source)).collect::<String>();
+    let letters = empty_list(letters, context, scope, options).await;
+    let pagination = if pages > 1 {
         let previous = if page > 1 {
             let mut address = options.address(scope, page - 1);
             if page == 2 { address.push_str("&sayfa=1"); }
@@ -2774,9 +2813,9 @@ fn listed_letters(result: &crate::mailbox::ListedPage, scope: ListScope<'_>, opt
         } else {
             "<span>Sonraki</span>".to_string()
         };
-        letters.push_str(&format!("<li><nav class=\"sayfa\" aria-label=\"Posta listesi sayfaları\">{previous}<span aria-current=\"page\">{page} / {pages}</span>{next}</nav></li>"));
-    }
-    letters
+        format!("<nav class=\"sayfa\" aria-label=\"Posta listesi sayfaları\">{previous}<span aria-current=\"page\">{page} / {pages}</span>{next}</nav>")
+    } else { String::new() };
+    format!("<div class=\"liste-verisi\" data-sayfa=\"{page}\"><ul aria-label=\"e-postalar\">{letters}</ul>{pagination}</div>")
 }
 
 fn html_unescape(text: &str) -> String {
@@ -2827,6 +2866,8 @@ fn router(gate: Gate) -> Router {
         .route("/klasor-yenile", post(refresh_folders))
         .route("/disa", get(export_letter))
         .route("/bayrak", post(mark_letter))
+        .route("/okunma/secim", post(mark_selection))
+        .route("/okunma/klasor", post(mark_folder))
         .route("/resim", post(show_images))
         .route("/gonder", post(send_mail))
         .route("/gonder/{id}", get(send_progress))
@@ -2958,6 +2999,23 @@ struct FlagForm {
     gecerlilik: i64,
     mektup: i64,
     bayrak: String,
+}
+
+#[derive(Deserialize)]
+struct SelectionReadForm {
+    iletiler: Vec<crate::mailbox::ReadLetter>,
+    okundu: bool,
+    acik: Option<crate::mailbox::ReadLetter>,
+}
+
+#[derive(Deserialize)]
+struct FolderReadForm {
+    hesap: Option<String>,
+    klasor: Option<String>,
+    gorunum: Option<String>,
+    okundu: bool,
+    onay: Option<String>,
+    acik: Option<crate::mailbox::ReadLetter>,
 }
 
 #[derive(Deserialize)]

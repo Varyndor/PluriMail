@@ -378,7 +378,7 @@ impl Book {
         Ok(())
     }
 
-    pub(crate) async fn finish_flag(&self, account: &str, folder: &str, validity: i64, uid: i64, flag: Flag, add: bool, accepted: bool) -> Result<(), String> {
+    pub(crate) async fn finish_flags(&self, account: &str, folder: &str, validity: i64, uids: &[i64], flag: Flag, add: bool, accepted: bool) -> Result<(), String> {
         let name = flag.as_str();
         let operation = if add { name.to_string() } else { format!("-{name}") };
         sqlx::query(
@@ -388,14 +388,14 @@ impl Book {
                 else flags end,
                 pending = case when pending = 'drop' or pending like 'move:%' then pending
                     else array_to_string(array_remove(string_to_array(pending, ','), $6), ',') end
-             where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4 returning flags, pending)
+             where account = $1 and folder = $2 and uidvalidity = $3 and uid = any($4) returning uid, flags, pending)
              update message_text m set flags = array_to_string(case
                  when $5 = any(string_to_array(a.flags, ',')) then array_append(array_remove(string_to_array(m.flags, ','), $5), $5)
                  else array_remove(string_to_array(m.flags, ','), $5) end, ',')
-             from applied a where m.account = $1 and m.folder = $2 and m.uidvalidity = $3 and m.uid = $4
+             from applied a where m.account = $1 and m.folder = $2 and m.uidvalidity = $3 and m.uid = a.uid
                and $5 <> all(string_to_array(a.pending, ',')) and ('-' || $5) <> all(string_to_array(a.pending, ','))",
         )
-        .bind(account).bind(folder).bind(validity).bind(uid).bind(name).bind(operation).bind(accepted).bind(add)
+        .bind(account).bind(folder).bind(validity).bind(uids).bind(name).bind(operation).bind(accepted).bind(add)
         .execute(&self.pool).await.map_err(|_| "bayrak sonucu yazılamadı".to_string())?;
         Ok(())
     }

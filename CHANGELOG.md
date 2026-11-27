@@ -1,5 +1,13 @@
 # Sürüm notları
 
+## v0.0.14
+
+- Seçilen iletiler ve klasörün tamamı okundu veya okunmadı olarak işaretlenebilir. **Tüm Gelen Kutuları** görünümünde klasör işlemi eşlenmiş gelen kutularını kapsar.
+- Arama, **Görünüm** ve **Klasör işlemleri** konu listesiyle hizalanır. **Bu sayfayı seç** ve seçili ileti işlemleri listenin altındadır.
+- Klasör işlemleri ve kalıcı silme onayları PluriMail içinde açılır. **Vazgeç** ve `Esc` onayı kapatır.
+
+Şema gereksinimi adım 11. Daha eski bir şemayla çalışan kurulumlarda veritabanını yedekleyin ve paketteki `plurimail-sema` aracını çalıştırın.
+
 ## v0.0.13
 
 - Sol paneldeki **Hesaplar → Sırala** ile hesapların sırası kaydedilebilir.

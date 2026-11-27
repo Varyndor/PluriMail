@@ -19,6 +19,12 @@ header.paket-ust { display: flex; flex-wrap: wrap; align-items: center; justify-
 .paket-ust h1 { margin: 0; font-size: 1.15rem; }
 .paket-durum { margin: 0; padding: .65rem 1rem; color: #0130ac; background: #e1f7fc; }
 .paket-durum:empty { display: none; }
+.paket-onayi { width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem 1.4rem; border: 1px solid var(--border); border-radius: 18px; color: var(--ink); background: var(--paper); box-shadow: 0 24px 64px rgba(30, 65, 110, .22); }
+.paket-onayi::backdrop { background: rgba(23, 43, 69, .42); }
+.paket-onayi h2 { margin: 0 0 .55rem; font-size: 1.28rem; }
+.paket-onay-araclari { display: flex; flex-wrap: wrap; gap: .45rem; }
+.paket-onayi .tehlike { color: #a62c24; border-color: #dca6a2; }
+.paket-onayi .tehlike:hover { color: #8d231b; background: #fff0ef; border-color: #a62c24; }
 .ekran { min-height: calc(100dvh - 4.3rem); display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(26rem, 34rem) minmax(0, 1fr); }
 .ekran > * { min-width: 0; padding: .9rem; }
 .ekran h2 { margin: 0 0 .55rem; font-size: 1.15rem; }

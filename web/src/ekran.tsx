@@ -1,6 +1,6 @@
 // Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type Mektup = { hesap: string; klasor: string; uid: string; gecerlilik?: string; kimden: string; konu: string; tarih: string; yildiz?: boolean; okundu?: boolean; cop?: string | null; taslak?: boolean };
 type Ek = { id: string; ad: string; url: string };
@@ -56,6 +56,8 @@ export function Ekran({ mektup, hesaplar: ilkHesaplar = [], klasorler = [], mekt
   const [sayfalama, setSayfalama] = useState({ sayfa: 1, toplam: 0 });
   const [secilenMektup, setSecilenMektup] = useState<Mektup>();
   const [listeSurumu, setListeSurumu] = useState(0);
+  const silmeOnayi = useRef<HTMLDialogElement>(null);
+  const bekleyenSilme = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const istek = new AbortController();
@@ -190,12 +192,30 @@ export function Ekran({ mektup, hesaplar: ilkHesaplar = [], klasorler = [], mekt
     }
   }
 
-  async function sil() {
+  function silmeIstegi(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     const kaynak = kimlik();
-    if (!kaynak || acikMektup?.cop === null) return;
     const cop = acikMektup?.cop;
+    if (!kaynak || cop === null) return;
+    if (cop !== kaynak.klasor) {
+      void sil(kaynak, cop);
+      return;
+    }
+    const pencere = silmeOnayi.current;
+    if (!pencere || pencere.open) return;
+    bekleyenSilme.current = () => { void sil(kaynak, cop); };
+    pencere.showModal();
+  }
+
+  function silmeOnayiniBitir(uygula: boolean) {
+    const islem = bekleyenSilme.current;
+    bekleyenSilme.current = null;
+    silmeOnayi.current?.close();
+    if (uygula) islem?.();
+  }
+
+  async function sil(kaynak: NonNullable<ReturnType<typeof kimlik>>, cop?: string) {
     const kalici = cop === kaynak.klasor;
-    if (kalici && !window.confirm("Bu ileti kalıcı olarak silinecek.")) return;
     const yanit = await gonder("/mektup-sil", { ...kaynak, kalici: kalici ? "1" : "0", ...(cop ? { cop } : {}) }).catch(() => null);
     const basarili = yanit?.ok || yanit?.status === 303;
     setDurum(basarili ? "Silme işlemi alındı." : "İleti silinemedi.");
@@ -301,7 +321,7 @@ export function Ekran({ mektup, hesaplar: ilkHesaplar = [], klasorler = [], mekt
               <button name="bayrak" value="okundu" type="button" aria-pressed={okundu === "true" || acikMektup?.okundu === true} onClick={() => void işaretle("okundu")}>Okundu</button>
               <button name="bayrak" value="yildiz" type="button" onClick={() => void işaretle("yildiz")}>Yıldız</button>
             </form>
-            <form method="post" action="/mektup-sil" onSubmit={(event) => { event.preventDefault(); void sil(); }}><button disabled={acikMektup?.cop === null}>{acikMektup?.cop && acikMektup.cop === acikMektup.klasor ? "Kalıcı sil" : "Sil"}</button></form>
+            <form method="post" action="/mektup-sil" onSubmit={silmeIstegi}><button disabled={acikMektup?.cop === null}>{acikMektup?.cop && acikMektup.cop === acikMektup.klasor ? "Kalıcı sil" : "Sil"}</button></form>
             <form method="post" action="/tasi" onSubmit={(event) => { event.preventDefault(); void tasi(new FormData(event.currentTarget).get("hedef")?.toString() ?? ""); }}>
               <select name="hedef" aria-label="Taşıma hedefi" required disabled={!uzak.hedefler.length}>
                 <option value="">Klasör seçin</option>
@@ -323,6 +343,15 @@ export function Ekran({ mektup, hesaplar: ilkHesaplar = [], klasorler = [], mekt
           : uzak.govde ? <div className="mektup duz">{uzak.govde}</div> : null}
       </article>
     </main>
+    <dialog className="paket-onayi" ref={silmeOnayi} aria-labelledby="paket-silme-basligi" aria-describedby="paket-silme-metni"
+      onCancel={(event) => { event.preventDefault(); silmeOnayiniBitir(false); }}>
+      <h2 id="paket-silme-basligi">İletiyi kalıcı sil</h2>
+      <p id="paket-silme-metni">Bu ileti kalıcı olarak silinecek.</p>
+      <div className="paket-onay-araclari">
+        <button className="dugme" type="button" value="vazgec" autoFocus onClick={() => silmeOnayiniBitir(false)}>Vazgeç</button>
+        <button className="dugme tehlike" type="button" value="uygula" onClick={() => silmeOnayiniBitir(true)}>Kalıcı sil</button>
+      </div>
+    </dialog>
     </>
   );
 }
