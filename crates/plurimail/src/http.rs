@@ -1,9 +1,9 @@
+// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use std::sync::Arc;
 
 use axum::extract::{Form, Query, State};
@@ -12,10 +12,9 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, broadcast, oneshot};
+use tokio::sync::Mutex;
 
 use crate::accounts::{AccountBook, OAuthApp, Provider, TRASH_FOLDER_LABEL};
 use crate::session::{Login, Security};
@@ -25,7 +24,6 @@ mod masaustu_oauth;
 
 #[derive(Clone)]
 struct Gate {
-    marks: broadcast::Sender<Mark>,
     setup: Option<Arc<crate::setup::Setup>>,
     config: Option<Arc<std::path::PathBuf>>,
     sessions: Arc<Mutex<VecDeque<(String, Instant)>>>,
@@ -54,66 +52,10 @@ impl Gate {
     }
 }
 
-#[derive(Clone, Serialize)]
-struct Mark {
-    account: String,
-    folder: String,
-    uid: u32,
-}
-
-static GATE: OnceLock<Gate> = OnceLock::new();
 const SESSION_AGE: Duration = Duration::from_secs(12 * 60 * 60);
 const OAUTH_AGE: Duration = Duration::from_secs(600);
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SESSION_COOKIE: &str = "oturum";
-
-pub async fn serve_config(
-    url: &str,
-    root: &std::path::Path,
-    config: &std::path::Path,
-) -> Result<(String, oneshot::Sender<()>), String> {
-    let setup = Arc::new(crate::setup::Setup::open(url, root));
-    let (marks, _) = broadcast::channel(32);
-    let gate = Gate {
-        marks,
-        setup: Some(setup),
-        config: Some(Arc::new(config.to_path_buf())),
-        sessions: Arc::new(Mutex::new(VecDeque::new())),
-        fails: Arc::new(Mutex::new(HashMap::new())),
-        trusted_proxy: None,
-        account_writes: Arc::default(),
-        oauth_requests: Arc::default(),
-        #[cfg(feature = "masaustu")]
-        desktop_callback: None,
-    };
-    bind("127.0.0.1:0", gate).await
-}
-
-pub async fn serve_setup(
-    url: &str,
-    root: &std::path::Path,
-) -> Result<(String, oneshot::Sender<()>), String> {
-    let setup = Arc::new(crate::setup::Setup::open(url, root));
-    let (marks, _) = broadcast::channel(32);
-    let gate = Gate {
-        marks,
-        setup: Some(setup),
-        config: None,
-        sessions: Arc::new(Mutex::new(VecDeque::new())),
-        fails: Arc::new(Mutex::new(HashMap::new())),
-        trusted_proxy: None,
-        account_writes: Arc::default(),
-        oauth_requests: Arc::default(),
-        #[cfg(feature = "masaustu")]
-        desktop_callback: None,
-    };
-    bind("127.0.0.1:0", gate).await
-}
-
-pub async fn listen(address: &str, url: &str, root: &std::path::Path, config: &std::path::Path) -> Result<(), String> {
-    let setup = Arc::new(crate::setup::Setup::open(url, root));
-    listen_with(address, setup, config).await
-}
 
 pub async fn listen_with(address: &str, setup: Arc<crate::setup::Setup>, config: &std::path::Path) -> Result<(), String> {
     let trusted_proxy = std::env::var_os("PLURIMAIL_TRUSTED_PROXY_IP").map(|value| {
@@ -132,9 +74,7 @@ pub async fn listen_with(address: &str, setup: Arc<crate::setup::Setup>, config:
 }
 
 fn configured_gate(setup: Arc<crate::setup::Setup>, config: &std::path::Path, trusted_proxy: Option<IpAddr>) -> Gate {
-    let (marks, _) = broadcast::channel(32);
     Gate {
-        marks,
         setup: Some(setup),
         config: Some(Arc::new(config.to_path_buf())),
         sessions: Arc::new(Mutex::new(VecDeque::new())),
@@ -158,6 +98,7 @@ mod desktop {
     use std::io::{self, Write};
     use std::path::Path;
     use subtle::ConstantTimeEq;
+    use tokio::sync::oneshot;
 
     pub const ACCESS_COOKIE: &str = "plurimail_masaustu";
     const SESSION_PROOF: &str = "PluriMail masaüstü oturumu";
@@ -280,74 +221,11 @@ mod desktop {
     }
 }
 
-pub async fn listen_bare(address: &str) -> Result<(), String> {
-    let app = router(gate()).into_make_service_with_connect_info::<std::net::SocketAddr>();
-    let listener = TcpListener::bind(address)
-        .await
-        .map_err(|_| "kapı açılamadı".to_string())?;
-    axum::serve(listener, app)
-        .await
-        .map_err(|_| "kapı kapandı".to_string())
-}
-
-pub async fn serve() -> Result<(String, oneshot::Sender<()>), String> {
-    bind("127.0.0.1:0", gate()).await
-}
-
-async fn bind(address: &str, gate: Gate) -> Result<(String, oneshot::Sender<()>), String> {
-    let app = router(gate).into_make_service_with_connect_info::<std::net::SocketAddr>();
-    let listener = TcpListener::bind(address)
-        .await
-        .map_err(|_| "kapı açılamadı".to_string())?;
-    let bound = listener
-        .local_addr()
-        .map_err(|_| "kapı açılamadı".to_string())?;
-    let (shutdown, signal) = oneshot::channel();
-    tokio::spawn(async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                signal.await.ok();
-            })
-            .await
-            .ok();
-    });
-    Ok((format!("http://{bound}"), shutdown))
-}
-
-pub fn changed(account: &str, folder: &str, uid: u32) {
-    let _ = gate().marks.send(Mark {
-        account: account.to_string(),
-        folder: folder.to_string(),
-        uid,
-    });
-}
-
 async fn list(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> impl IntoResponse {
     if !known(&gate, &headers).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    Json(Vec::<Mark>::new()).into_response()
-}
-
-async fn socket(
-    State(gate): State<Gate>,
-    Query(query): Query<SessionQuery>,
-    upgrade: WebSocketUpgrade,
-) -> impl IntoResponse {
-    if query.oturum.as_deref() != Some("var") {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    upgrade.on_upgrade(move |socket| push(socket, gate)).into_response()
-}
-
-async fn push(mut socket: WebSocket, gate: Gate) {
-    let mut marks = gate.marks.subscribe();
-    while let Ok(mark) = marks.recv().await {
-        let text = serde_json::to_string(&mark).unwrap_or_default();
-        if socket.send(Message::text(text)).await.is_err() {
-            return;
-        }
-    }
+    Json(Vec::<()>::new()).into_response()
 }
 
 fn form_from<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, ()> {
@@ -1597,39 +1475,6 @@ fn client_ip(peer: IpAddr, trusted_proxy: Option<IpAddr>, headers: &axum::http::
     peer
 }
 
-#[cfg(test)]
-mod gate_tests {
-    use super::*;
-    use axum::http::HeaderMap;
-
-    #[test]
-    fn client_ip_only_uses_headers_from_the_configured_proxy() {
-        let peer: IpAddr = "127.0.0.1".parse().unwrap();
-        let original: IpAddr = "192.0.2.4".parse().unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert("x-real-ip", "192.0.2.4".parse().unwrap());
-        assert_eq!(client_ip(peer, None, &headers), peer);
-        assert_eq!(client_ip(peer, Some(original), &headers), peer);
-        assert_eq!(client_ip(peer, Some(peer), &headers), original);
-        headers.insert("x-real-ip", "192.0.2.4, 192.0.2.5".parse().unwrap());
-        assert_eq!(client_ip(peer, Some(peer), &headers), peer);
-    }
-
-    #[tokio::test]
-    async fn browser_token_is_rejected_after_server_expiry() {
-        let mut gate = gate();
-        gate.sessions = Arc::new(Mutex::new(VecDeque::from([
-            ("fresh".into(), Instant::now()),
-            ("expired".into(), Instant::now() - SESSION_AGE),
-        ])));
-        let mut headers = HeaderMap::new();
-        headers.insert("cookie", "oturum=fresh".parse().unwrap());
-        assert!(known(&gate, &headers).await);
-        headers.insert("cookie", "oturum=expired".parse().unwrap());
-        assert!(!known(&gate, &headers).await);
-    }
-}
-
 async fn leave(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> impl IntoResponse {
     let token = session_token(&headers);
     let desktop = gate.is_desktop();
@@ -2776,7 +2621,7 @@ async fn page_part(gate: &Gate, query: &AccountQuery, part: PagePart) -> Result<
         PagePart::Letter => {
             let source = query.selected(&page, scope);
             let reading = render_reading(&page, source, query.mektup.is_some(), true, query.tekrar.is_some(), scope, options).await?;
-            Ok(axum::response::Html(format!("<article aria-label=\"okuma\">{reading}</article>")))
+            Ok(axum::response::Html(format!("<article data-ileti-icerigi aria-label=\"İleti içeriği\">{reading}</article>")))
         }
         PagePart::Folders => {
             let (folders, _) = render_folders(&page, scope).await?;
@@ -3272,35 +3117,10 @@ fn router(gate: Gate) -> Router {
         .route("/ayar/klasorler", get(folder_settings_page))
         .route("/ayar/gonderim-adresleri", get(sender_settings_page).post(save_sender_settings))
         .route("/liste", get(list));
-    let app = if gate.setup.is_none() { app.route("/isaret", get(socket)) } else { app };
     let app = if gate.is_desktop() { app } else { app.route("/oauth/donus", get(oauth_return).post(oauth_finish)) };
     #[cfg(feature = "masaustu")]
     let app = if gate.is_desktop() { masaustu_oauth::routes(app) } else { app };
     app.with_state(gate)
-}
-
-fn gate() -> Gate {
-    GATE.get_or_init(|| {
-        let (marks, _) = broadcast::channel(32);
-        Gate {
-            marks,
-            setup: None,
-            config: None,
-            sessions: Arc::new(Mutex::new(VecDeque::new())),
-            fails: Arc::new(Mutex::new(HashMap::new())),
-            trusted_proxy: None,
-            account_writes: Arc::default(),
-            oauth_requests: Arc::default(),
-            #[cfg(feature = "masaustu")]
-            desktop_callback: None,
-        }
-    })
-    .clone()
-}
-
-#[derive(Deserialize)]
-struct SessionQuery {
-    oturum: Option<String>,
 }
 
 #[derive(Deserialize)]

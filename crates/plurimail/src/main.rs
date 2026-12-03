@@ -1,3 +1,5 @@
+// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+
 #![cfg_attr(all(feature = "masaustu", windows), windows_subsystem = "windows")]
 
 use std::env;

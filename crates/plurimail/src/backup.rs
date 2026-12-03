@@ -1,3 +1,5 @@
+// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+
 use std::fs;
 use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};

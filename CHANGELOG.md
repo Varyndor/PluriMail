@@ -1,5 +1,22 @@
 # Sürüm notları
 
+## v0.0.16
+
+- Windows x64, Debian 13 amd64, Ubuntu 24.04 amd64 ve Linux x86_64 sunucu dağıtımlarının dosya adları ve sağlama toplamları belgelendi.
+- Kuruculara PluriMail lisans bildirimleri eklendi. Linux sunucu arşivi kaynak commit ve şema gereksinimini kaydeder.
+- Kurulum kılavuzu ve hızlı posta görünümünde **Dışa aktar** bağlantısı geri getirildi.
+
+## v0.0.15
+
+Windows sürüm sayfasında uygulama ikilisi yayımlandı. Kurucular ve Linux sunucu arşivi bu sürümde yayımlanmadı.
+
+- Windows x64, Debian 13 amd64 ve Ubuntu 24.04 amd64 için masaüstü uygulaması eklendi. Kurucu, masaüstü için gereken PostgreSQL bileşenini içerir.
+- Masaüstünde ilk kurulumdan sonra posta kutusu açılır. Aynı profil yeniden açıldığında oturum sürer. **Oturumu kapat** bir sonraki açılışta parola sorulmasını sağlar.
+- Pencere kapalıyken posta eşitlenebilir. Uygulama, işletim sistemi oturumu açılınca otomatik başlatılabilir.
+- Uygulama menüsünden yedek alınabilir, yedek yeni bir profile geri yüklenebilir ve önceki profile dönülebilir.
+
+Sunucu kurulumu için şema gereksinimi 11. Masaüstü uygulaması kendi profilinin şemasını ilk açılışta hazırlar.
+
 ## v0.0.14
 
 - Seçilen iletiler ve klasörün tamamı okundu veya okunmadı olarak işaretlenebilir. **Tüm Gelen Kutuları** görünümünde klasör işlemi eşlenmiş gelen kutularını kapsar.

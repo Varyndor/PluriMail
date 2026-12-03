@@ -1,3 +1,5 @@
+// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+
 #[tokio::main]
 async fn main() {
     let url = std::env::var("PLURIMAIL_DATABASE_URL").expect("adres yok");

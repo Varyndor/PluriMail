@@ -15,6 +15,12 @@ version=$(printf '%s\n' "$metadata" | node -e '
     console.log(pkg.version);
 ')
 base="PluriMail-v$version-linux-x86_64"
+commit=$(git rev-parse HEAD 2>/dev/null || printf '%s\n' bilinmiyor)
+if [[ $commit != bilinmiyor && -n $(git status --porcelain) ]]; then
+    commit=degisiklik-var
+fi
+schema=$(sed -nE 's/^pub const VERSION: i64 = ([0-9]+);$/\1/p' crates/plurimail/src/schema.rs)
+[[ $schema =~ ^[0-9]+$ ]]
 output=${PLURIMAIL_LINUX_BUILD_DIR:-"$repo/tmp/deneme/linux-sunucu-paket"}
 mkdir -p -- "$output"
 output=$(cd -- "$output" && pwd)
@@ -36,6 +42,7 @@ mkdir -- "$files"
 install -m 0755 -- "$build/plurimail" "$files/plurimail"
 install -m 0755 -- "$build/examples/sema" "$files/plurimail-sema"
 install -m 0644 -- LICENSE NOTICE.md TRADEMARKS.md README.md plurimail.example.toml "$files/"
+printf 'v%s\t%s\t%s\n' "$version" "$commit" "$schema" >"$files/SURUM.tsv"
 
 (
     cd -- "$run"

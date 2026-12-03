@@ -1,3 +1,5 @@
+// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+
 pub const VERSION: i64 = 11;
 
 pub async fn migrate(url: &str) -> Result<(), String> {
@@ -518,29 +520,4 @@ async fn migrate_sidebar_order(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -
     sqlx::query("insert into schema_version (version) values ($1)")
         .bind(VERSION).execute(&mut **tx).await.map_err(|_| "Hesap sırası şeması kurulamadı.")?;
     Ok(())
-}
-
-/// Yalnız test çağırır. Sürümü yazar, sonraki adım bozuktur.
-/// İşlem geri alınca o sürüm de geri gelir.
-pub async fn migrate_then_fail(url: &str) -> Result<(), String> {
-    let pool = crate::db::pool(url)
-        .await
-        .map_err(|_| "veritabanına bağlanılamadı".to_string())?;
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| "şema işlemi açılamadı".to_string())?;
-
-    sqlx::query("insert into schema_version (version) values (99)")
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| "sürüm yazılamadı".to_string())?;
-    sqlx::query("bu bir sql değildir")
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| "şema adımı başarısız".to_string())?;
-
-    tx.commit()
-        .await
-        .map_err(|_| "şema işlemi tamamlanamadı".to_string())
 }

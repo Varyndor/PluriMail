@@ -131,14 +131,24 @@ $install = [regex]::new('(?m)^Section Install(?=\r?$)')
 if ($install.Matches($template).Count -ne 1) { throw 'NSIS kurulum bölümü şablonda bulunamadı.' }
 $separateProfile = @'
 Section Install
-  GetFullPathName $R0 "$LOCALAPPDATA\PluriMail"
-  GetFullPathName $R1 "$INSTDIR"
+  System::Call 'kernel32::GetFullPathNameW(w "$LOCALAPPDATA\PluriMail", i ${NSIS_MAX_STRLEN}, w .R0, p 0) i.R2'
+  System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .R1, p 0) i.R3'
+  ${If} $LOCALAPPDATA == ""
+  ${OrIf} $R2 = 0
+  ${OrIf} $R2 >= ${NSIS_MAX_STRLEN}
+  ${OrIf} $R3 = 0
+  ${OrIf} $R3 >= ${NSIS_MAX_STRLEN}
+    SetErrorLevel 1
+    MessageBox MB_OK|MB_ICONSTOP "Kurulum dizini doğrulanamadı." /SD IDOK
+    Abort
+  ${EndIf}
   StrLen $R2 "$R0\"
   StrCpy $R3 "$R1\" $R2
-  StrCmp $R3 "$R0\" 0 +4
+  ${If} $R3 == "$R0\"
     SetErrorLevel 1
     MessageBox MB_OK|MB_ICONSTOP "Kurulum dizini PluriMail posta profilinin dışında olmalı." /SD IDOK
     Abort
+  ${EndIf}
 '@
 $template = $install.Replace($template.Replace($originalPath,$programPath), [Text.RegularExpressions.MatchEvaluator]{ $separateProfile })
 $uninstall = [regex]::new('(?m)^  !ifmacrodef NSIS_HOOK_POSTUNINSTALL(?=\r?$)')
@@ -155,6 +165,10 @@ Set-Content -LiteralPath $templatePath -Value $template -Encoding utf8NoBOM -NoN
 $overlay = Join-Path $run 'tauri.windows-paket.json'
 $resources = @{}
 $resources[$pg.Replace('\','/') + '/'] = 'postgresql/'
+foreach ($licenseName in @('LICENSE','NOTICE.md','TRADEMARKS.md')) {
+    $licensePath = Join-Path $repo $licenseName
+    $resources[$licensePath.Replace('\','/')] = "lisans/$licenseName"
+}
 @{
     bundle = @{
         active = $true

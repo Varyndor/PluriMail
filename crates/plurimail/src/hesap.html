@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır. -->
 <html lang="tr">
 <head>
 <meta charset="utf-8">
@@ -453,7 +454,7 @@ dialog#yaz { --yaz-bosluk: .75rem; position: fixed; inset: var(--yaz-kenarlar); 
       </div>
     </div>
     <div class="okuma-bekliyor" role="status" hidden>İleti açılıyor…</div>
-    <article aria-label="okuma">{{okuma}}</article>
+    <article data-ileti-icerigi aria-label="İleti içeriği">{{okuma}}</article>
   </section>
 </main>
 </div>
@@ -784,7 +785,7 @@ const copuBosalt = klasorMenu.querySelector("[data-islem=bosalt]");
 const aramaFormu = document.querySelector(".arama");
 const listeParcasi = ".liste-verisi";
 const listeSecici = "ul[aria-label='e-postalar']";
-const okumaSecici = "article[aria-label='okuma']";
+const okumaSecici = "article[data-ileti-icerigi]";
 const hesapListesi = document.querySelector(".accounts");
 const tumHesaplar = hesaplar();
 const listeBasligi = document.getElementById("liste-basligi");

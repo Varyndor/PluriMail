@@ -328,6 +328,10 @@ export function Ekran({ mektup, hesaplar: ilkHesaplar = [], klasorler = [], mekt
                 {uzak.hedefler.map((hedef) => <option key={hedef} value={hedef}>{hedef}</option>)}
               </select><button disabled={!uzak.hedefler.length}>Taşı</button>
             </form>
+            {acikMektup?.gecerlilik && (uzak.govde || uzak.govdeHtml) &&
+              <a className="dugme" download={acikMektup.uid + ".html"} href={"/disa?" + new URLSearchParams({
+                hesap: acikMektup.hesap, klasor: acikMektup.klasor, mektup: acikMektup.uid, gecerlilik: acikMektup.gecerlilik,
+              })}>Dışa aktar</a>}
             {acikMektup?.taslak
               ? <a className="dugme" href={yazmaAdresi("taslak")}>Taslağı düzenle</a>
               : acikMektup && <>

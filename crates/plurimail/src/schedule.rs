@@ -1,3 +1,5 @@
+// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+
 use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
