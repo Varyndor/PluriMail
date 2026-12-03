@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mimari ve ölçümler · PluriMail</title>
+  <meta name="description" content="PluriMail’in hesap görevleri, IMAP ve SMTP veri akışı, PostgreSQL kayıtları ve yerel performans ölçümleri.">
+  <link rel="canonical" href="https://plurimail.com/mimari.html">
+  <link rel="alternate" type="text/plain" href="./llms.txt" title="PluriMail LLM metni">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  <link rel="icon" href="./favicon.ico" sizes="16x16 32x32">
+  <link rel="icon" type="image/png" href="./favicon-32x32.png" sizes="32x32">
+  <link rel="stylesheet" href="./site.css?v=9">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mimari ve ölçümler · PluriMail">
+  <meta name="twitter:description" content="PluriMail’in hesap görevleri, IMAP ve SMTP veri akışı, PostgreSQL kayıtları ve yerel performans ölçümleri.">
+  <meta name="twitter:image" content="https://plurimail.com/posta-gorunumu.webp">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:title" content="Mimari ve ölçümler · PluriMail">
+  <meta property="og:description" content="PluriMail’in hesap görevleri, IMAP ve SMTP veri akışı, PostgreSQL kayıtları ve yerel performans ölçümleri.">
+  <meta property="og:url" content="https://plurimail.com/mimari.html">
+  <meta property="og:image" content="https://plurimail.com/posta-gorunumu.webp">
+  <meta property="og:image:width" content="1440">
+  <meta property="og:image:height" content="810">
+  <meta property="og:image:alt" content="PluriMail posta kutusu görünümü">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [{"@type":"WebPage","@id":"https://plurimail.com/mimari.html#webpage","url":"https://plurimail.com/mimari.html","name":"Mimari ve ölçümler · PluriMail","description":"Rust uygulamasının mimarisi, IMAP akışı ve performans kayıtları.","inLanguage":"tr","isPartOf":{"@id":"https://plurimail.com/#website"},"about":{"@id":"https://plurimail.com/#software"}},
+{"@type":"BreadcrumbList","@id":"https://plurimail.com/mimari.html#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Ana sayfa","item":"https://plurimail.com/"},{"@type":"ListItem","position":2,"name":"Mimari","item":"https://plurimail.com/mimari.html"}]}]
+}
+  </script>
+</head>
+<body class="doc-page">
+  <a class="button skip" href="#icerik">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./index.html" aria-label="PluriMail ana sayfa"><img src="./logo.png" width="640" height="170" alt="PluriMail"></a>
+      <nav class="desktop-nav" aria-label="Ana menü">
+        <a class="nav-link" href="./index.html">Ana sayfa</a>
+        <a class="nav-link" href="./neden-plurimail.html">Neden PluriMail?</a>
+        <a class="nav-link" href="./ozellikler.html">Özellikler</a>
+        <a class="nav-link" href="./indir.html">İndir</a>
+        <a class="nav-link" href="./kurulum.html">Sunucu kurulumu</a>
+        <a class="nav-link" href="./mimari.html" aria-current="page">Mimari</a>
+        <a class="nav-link" href="./hakkimizda.html">Hakkımızda</a>
+        <a class="nav-link" href="./gizlilik.html">Gizlilik</a>
+      </nav>
+      <a class="button button-primary mail-link" href="./index.html#demo">Demo</a>
+      <details class="mobile-menu">
+        <summary>Menü</summary>
+        <nav aria-label="Ana menü">
+          <a class="nav-link" href="./index.html">Ana sayfa</a>
+          <a class="nav-link" href="./neden-plurimail.html">Neden PluriMail?</a>
+          <a class="nav-link" href="./ozellikler.html">Özellikler</a>
+          <a class="nav-link" href="./indir.html">İndir</a>
+          <a class="nav-link" href="./kurulum.html">Sunucu kurulumu</a>
+          <a class="nav-link" href="./mimari.html" aria-current="page">Mimari</a>
+          <a class="nav-link" href="./hakkimizda.html">Hakkımızda</a>
+          <a class="nav-link" href="./gizlilik.html">Gizlilik</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+  <main id="icerik" tabindex="-1">
+    <div class="doc-heading">
+      <div class="container">
+        <h1>Mimari ve ölçümler</h1>
+        <p>Rust uygulamasının tarayıcıyı, PostgreSQL’i ve posta sunucularını nasıl birbirine bağladığı. Eşitleme, gönderim ve kaynak kullanımı.</p>
+      </div>
+    </div>
+    <div class="container doc-layout">
+      <nav class="page-index" aria-label="Bu sayfada">
+        <p>Bu sayfada</p>
+        <ul>
+          <li><a href="#posta-gorunumleri">Posta görünümleri</a></li>
+          <li><a href="#esitleme">IMAP eşitlemesi</a></li>
+          <li><a href="#veri-katmani">Veri katmanı</a></li>
+          <li><a href="#gonderim-kuyrugu">Gönderim kuyruğu</a></li>
+          <li><a href="#veri-korumasi">Veri koruması</a></li>
+          <li><a href="#performans">Yerel ölçümler</a></li>
+          <li><a href="#derleme">Derleme ve doğrulama</a></li>
+        </ul>
+      </nav>
+      <div class="document">
+        <section id="posta-gorunumleri">
+          <h2>Ortak posta motoru</h2>
+          <p>Masaüstü uygulaması da sunucu sürümüyle aynı Rust posta motorunu ve arayüzü kullanır. Uygulama penceresi, kullanıcı profiline ayrılan yerel PostgreSQL ile çalışır. Sunucu sürümünde arayüz tarayıcıda açılır ve yönetici kendi PostgreSQL bağlantısını yapılandırır.</p>
+          <p>PluriMail tek bir Rust uygulaması olarak çalışır. Axum HTTP isteklerini, Tokio arka plan görevlerini yürütür. PostgreSQL bağlantıları ortak bir havuz üzerinden SQLx ile kullanılır. Açılışta uygulama kasayı doğrular, kuyruktaki gönderimleri toparlar ve hesap görevlerini zamana yayar. Veri tabanına ilk denemede ulaşılamazsa HTTP hizmeti açılır ve bağlantı arka planda yeniden denenir.</p>
+          <p>Axum ilk istekte ana posta kutusunun tamamını gönderir. Gezinirken JavaScript yalnızca listeyi, okuma alanını veya klasör bölümünü günceller. Vite ile paketlenen React ve TypeScript tabanlı hızlı görünüm, kendi sayfasında kayıtlı posta verisini HTTP üzerinden alır.</p>
+        </section>
+        <section id="esitleme">
+          <h2>Hesap görevleri ve IMAP</h2>
+          <p>Tokio her hesap için bir görev çalıştırır. Görev IMAP bağlantısı üzerinden postayı eşitler, bekleyen değişiklikleri uygular ve eksik ileti gövdelerini getirir. Gelen Kutusu’nda yeni posta bildirimlerini bekler (IMAP IDLE). Eşitleme önce Gelen Kutusu’nda, ardından kayıtlı ve seçilebilir sunucu klasörlerinde yapılır. Ağ hatasında yeniden bağlanma denemeleri arasındaki süre giderek uzar.</p>
+          <p>İleti künyeleri 128’lik gruplarla kaydedilir. Gövdesi eksik iletiler ayrı turlarda alınır. Bir gövde açılmak istendiğinde ona öncelik verilir. Uygun sunucularda CONDSTORE değişen işaretlerin alınmasını sağlar. QRESYNC destekleniyorsa silinen iletilerin kimlikleri de eşitleme sırasında alınabilir.</p>
+          <p>Okundu ve yıldız işaretleri ile taşıma ve silme işlemleri önce yerel kayda işlenir. Hesap görevi değişiklikleri sunucuya iletir. Destekleyen sunucularda toplu taşımada MOVE ve UIDPLUS kullanılır. Hesap, klasör, UIDVALIDITY ve UID birlikte iletiyi tanımlar. Sunucu bir klasördeki ileti numaralarını yeniden atadığında bu kimlik eski işlemlerin yeni iletilere uygulanmasını önler.</p>
+        </section>
+        <section id="veri-katmani">
+          <h2>PostgreSQL ile liste, arama ve okuma</h2>
+          <p>PostgreSQL hesapları, klasörleri, ileti künyelerini, önizlemeleri, gövdeleri ve eşitleme işaretlerini tutar. Liste ve arama açık klasörü veya Tüm Gelen Kutuları kapsamını kullanır. Filtreler, sıralama ve sayfalama veri tabanında uygulanır. Tarayıcıya açık listenin en çok 50 satırı gönderilir.</p>
+          <p>Okuma alanı kayıtlı gövdeyi doğrudan açar. Eksik gövde gerektiğinde IMAP’ten alınır. İleti içindeki biçimler ayrıştırılır ve indirilecek ekler istek üzerine getirilir.</p>
+        </section>
+        <section id="gonderim-kuyrugu">
+          <h2>SMTP gönderim kuyruğu</h2>
+          <p>Lettre, iletiyi seçilen gönderim adresinin SMTP bağlantısıyla sunucuya ulaştırır. PluriMail’in oluşturduğu kopya IMAP üzerinden Gönderilen klasörüne kaydedilir. Hesabın kendi Gmail SMTP bağlantısı kullanıldığında kopyayı Gmail kaydeder.</p>
+          <p>Kuyruk, posta sunucusunun kabulü ile klasöre kopyalama durumunu ayrı kaydeder. Sunucu iletiyi kabul etmişse eksik kopya daha sonra tamamlanabilir. Kabul doğrulanamadığında kayıt inceleme için saklanır. Sağlayıcı izni geçersizse hesap yeniden bağlandığında kuyruk işlenmeye devam edebilir.</p>
+        </section>
+        <section id="veri-korumasi">
+          <h2>Parolalar ve e-posta içeriği</h2>
+          <p>Uygulama giriş parolası Argon2id ile özetlenir. Posta parolaları ve kayıtlı OAuth sırları uygulama anahtarıyla AES-256-GCM kullanılarak şifrelenir. Oturum bilgisi süreç belleğinde tutulur.</p>
+          <p>E-postalardaki HTML içeriği Ammonia ile temizlenir. Uzak görseller ilk açılışta yüklenmez. Gerektiğinde açık ileti için görselleri yükleyebilirsiniz.</p>
+          <p><a href="./gizlilik.html">Verilerin nerede tutulduğunu ve yedeklerin içeriğini inceleyin</a>.</p>
+        </section>
+        <section id="performans">
+          <h2>Yerel test sonuçları</h2>
+          <p class="measurement-note">Yerel sınamada tek hesap için 12.000, iki hesabın ortak gelen kutusu için 24.000 örnek ileti kullanıldı. Her işlem için 12 istek yapıldı. Her liste ve arama yanıtı 50 satır içerdi. Bu sınamada ortanca süre, yanıt süreleri küçükten büyüğe sıralandığında ortadaki iki değerin ortalamasıdır.</p>
+          <dl class="stack">
+            <div><dt>PluriMail’in bellek kullanımı</dt><dd>Ölçülen en yüksek değer 35,0 MiB, işlemlerin sonundaki değer 17,7 MiB.</dd></div>
+            <div><dt>Tek hesap listesi</dt><dd>Ortanca yanıt süresi 21,6 ms. En uzun yanıt 30,8 ms sürdü.</dd></div>
+            <div><dt>Tek hesap araması</dt><dd>Ortanca yanıt süresi 27,6 ms. En uzun yanıt 29,2 ms sürdü.</dd></div>
+            <div><dt>Ortak gelen kutusu listesi</dt><dd>Ortanca yanıt süresi 38,2 ms. En uzun yanıt 40,5 ms sürdü.</dd></div>
+            <div><dt>Ortak gelen kutusunda arama</dt><dd>Ortanca yanıt süresi 107,2 ms. En uzun yanıt 113,1 ms sürdü.</dd></div>
+            <div><dt>Ortak okunmamış sayacı</dt><dd>Ortanca yanıt süresi 12,1 ms. En uzun yanıt 15,2 ms sürdü.</dd></div>
+          </dl>
+        </section>
+        <section id="derleme">
+          <h2>Derleme ve doğrulama</h2>
+          <p>Uygulama Cargo ile tek bir Rust paketi olarak derlenir. Bağımlılık sürümleri kilit dosyasından okunur. React paketi npm ve Vite ile hazırlanır. Linux’ta Nginx HTTPS trafiğini yönlendirebilir, systemd uygulama hizmetini yönetebilir.</p>
+          <p>Posta kutusu işlemleri Chrome’da örnek hesap ve iletilerle sınanır. Sınamalarda ayrı PostgreSQL şemaları ve yerel IMAP ile SMTP taklit sunucuları kullanılır.</p>
+        </section>
+        <div class="actions"><a class="button" href="./ozellikler.html">Posta özelliklerini inceleyin</a><a class="button" href="./kurulum.html">Kurulum kılavuzu</a></div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="container footer-inner">
+      <a href="./index.html" aria-label="PluriMail ana sayfa"><img class="footer-brand" src="./logo.png" width="640" height="170" alt="PluriMail"></a>
+      <nav aria-label="Alt menü">
+        <a href="./index.html">Ana sayfa</a>
+        <a href="./neden-plurimail.html">Neden PluriMail?</a>
+        <a href="./ozellikler.html">Özellikler</a>
+        <a href="./indir.html">İndir</a>
+        <a href="./kurulum.html">Sunucu kurulumu</a>
+        <a href="./mimari.html">Mimari</a>
+        <a href="./hakkimizda.html">Hakkımızda</a>
+        <a href="./gizlilik.html">Gizlilik</a>
+        <a href="./index.html#demo">Demo</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

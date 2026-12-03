@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sunucu kurulum kılavuzu · PluriMail</title>
+  <meta name="description" content="Boş bir Linux sunucusuna hazır PluriMail paketini kurmak veya kaynaktan derlemek. İki kurulum yolu ve ortak yapılandırma adımları.">
+  <link rel="canonical" href="https://plurimail.com/kurulum.html">
+  <link rel="alternate" type="text/plain" href="./llms.txt" title="PluriMail LLM metni">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  <link rel="icon" href="./favicon.ico" sizes="16x16 32x32">
+  <link rel="icon" type="image/png" href="./favicon-32x32.png" sizes="32x32">
+  <link rel="stylesheet" href="./site.css?v=9">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Sunucu kurulum kılavuzu · PluriMail">
+  <meta name="twitter:description" content="Boş bir Linux sunucusunda PluriMail kurulumu: hazır paket veya kaynaktan derleme, veritabanı, systemd, HTTPS ve yedek.">
+  <meta name="twitter:image" content="https://plurimail.com/posta-gorunumu.webp">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:title" content="Sunucu kurulum kılavuzu · PluriMail">
+  <meta property="og:description" content="Boş bir Linux sunucusunda PluriMail kurulumu: hazır paket veya kaynaktan derleme, veritabanı, systemd, HTTPS ve yedek.">
+  <meta property="og:url" content="https://plurimail.com/kurulum.html">
+  <meta property="og:image" content="https://plurimail.com/posta-gorunumu.webp">
+  <meta property="og:image:width" content="1440">
+  <meta property="og:image:height" content="810">
+  <meta property="og:image:alt" content="PluriMail posta kutusu görünümü">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [{"@type":"WebPage","@id":"https://plurimail.com/kurulum.html#webpage","url":"https://plurimail.com/kurulum.html","name":"Sunucu kurulum kılavuzu · PluriMail","description":"PluriMail kurulum adımları ve dağıtım yolları.","inLanguage":"tr","isPartOf":{"@id":"https://plurimail.com/#website"},"about":{"@id":"https://plurimail.com/#software"}},
+{"@type":"BreadcrumbList","@id":"https://plurimail.com/kurulum.html#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Ana sayfa","item":"https://plurimail.com/"},{"@type":"ListItem","position":2,"name":"Kurulum","item":"https://plurimail.com/kurulum.html"}]}]
+}
+  </script>
+</head>
+<body class="doc-page">
+  <a class="button skip" href="#icerik">İçeriğe geç</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./index.html" aria-label="PluriMail ana sayfa"><img src="./logo.png" width="640" height="170" alt="PluriMail"></a>
+      <nav class="desktop-nav" aria-label="Ana menü">
+        <a class="nav-link" href="./index.html">Ana sayfa</a>
+        <a class="nav-link" href="./neden-plurimail.html">Neden PluriMail?</a>
+        <a class="nav-link" href="./ozellikler.html">Özellikler</a>
+        <a class="nav-link" href="./indir.html">İndir</a>
+        <a class="nav-link" href="./kurulum.html" aria-current="page">Sunucu kurulumu</a>
+        <a class="nav-link" href="./mimari.html">Mimari</a>
+        <a class="nav-link" href="./hakkimizda.html">Hakkımızda</a>
+        <a class="nav-link" href="./gizlilik.html">Gizlilik</a>
+      </nav>
+      <a class="button button-primary mail-link" href="./index.html#demo">Demo</a>
+      <details class="mobile-menu">
+        <summary>Menü</summary>
+        <nav aria-label="Ana menü">
+          <a class="nav-link" href="./index.html">Ana sayfa</a>
+          <a class="nav-link" href="./neden-plurimail.html">Neden PluriMail?</a>
+          <a class="nav-link" href="./ozellikler.html">Özellikler</a>
+          <a class="nav-link" href="./indir.html">İndir</a>
+          <a class="nav-link" href="./kurulum.html" aria-current="page">Sunucu kurulumu</a>
+          <a class="nav-link" href="./mimari.html">Mimari</a>
+          <a class="nav-link" href="./hakkimizda.html">Hakkımızda</a>
+          <a class="nav-link" href="./gizlilik.html">Gizlilik</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+  <main id="icerik" tabindex="-1">
+    <div class="doc-heading">
+      <div class="container">
+        <h1>Sunucu kurulum kılavuzu</h1>
+        <p>Windows veya Linux bilgisayarınıza kurmak için <a href="./indir.html">masaüstü paketlerine</a> bakın.</p>
+        <p>İki kurulum yolu vardır: hazır Linux paketiyle sunucu kurulumu veya kaynaktan derleyerek geliştirme kurulumu. İkisi de aynı ayar, servis ve HTTPS adımlarıyla tamamlanır.</p>
+      </div>
+    </div>
+    <div class="container doc-layout">
+      <nav class="page-index" aria-label="Bu sayfada">
+        <p>Bu sayfada</p>
+        <ul>
+          <li><a href="#kurulum-yolu">Kurulum yolunu seçin</a></li>
+          <li><a href="#hazir-paket">Hazır Linux paketi</a></li>
+          <li><a href="#kaynaktan-derleme">Kaynaktan derleme</a></li>
+          <li><a href="#veritabani">Veritabanı ve ayar</a></li>
+          <li><a href="#servis">Servisi başlatma</a></li>
+          <li><a href="#https">HTTPS</a></li>
+          <li><a href="#oauth">OAuth kayıtları</a></li>
+          <li><a href="#ilk-hesap">İlk hesap</a></li>
+          <li><a href="#yedek-ve-yukseltme">Yedek ve yükseltme</a></li>
+          <li><a href="#yardim">Sorun giderme</a></li>
+        </ul>
+      </nav>
+      <div class="document">
+        <section id="kurulum-yolu">
+          <h2>Kurulum yolunu seçin</h2>
+          <div class="paths">
+            <article class="path-card">
+              <h3>Hazır Linux paketi</h3>
+              <p>Uyumlu bir Linux sunucusunda gereken uygulama dosyalarını paketle kurun.</p>
+              <a class="button button-primary" href="#hazir-paket">Hazır paket adımları</a>
+            </article>
+            <article class="path-card">
+              <h3>Kaynaktan derleme</h3>
+              <p>Kodu değiştirecekseniz veya hazır paket sisteminizle uyumlu değilse bu yolu izleyin.</p>
+              <a class="button" href="#kaynaktan-derleme">Derleme adımları</a>
+            </article>
+          </div>
+          <p>İkililer kurulduktan sonra iki yol da <a href="#veritabani">veritabanı ve ayar dosyası</a> adımında birleşir.</p>
+        </section>
+        <section id="hazir-paket">
+          <h2>Hazır paketle sunucu kurulumu</h2>
+          <p>Bu yolda kaynak kodu indirmezsiniz. Ön yüz ve marka görselleri ikilinin içindedir; sunucuda Node.js veya derleyici olmasına gerek yoktur.</p>
+          <h3>1. Sunucu paketlerini kurun</h3>
+          <pre tabindex="0"><code>sudo apt update
+sudo apt install -y ca-certificates curl tar postgresql-17 postgresql-client-17 nginx</code></pre>
+          <h3>2. Paketi alın ve ikilileri kurun</h3>
+          <p><a href="https://github.com/Varyndor/PluriMail/releases/tag/v0.0.15">v0.0.15 sürüm sayfasından</a> Linux paketini ve sağlama toplamı dosyasını indirin. <code>plurimail</code>, <code>plurimail-sema</code> ve <code>plurimail.example.toml</code> dosyaları gerekir. Paket özetini <code>.sha256</code> dosyasındaki değerle karşılaştırın.</p>
+          <pre tabindex="0"><code>sha256sum PluriMail-v0.0.15-linux-x86_64.tar.gz
+cat PluriMail-v0.0.15-linux-x86_64.tar.gz.sha256
+
+tar -xzf PluriMail-v0.0.15-linux-x86_64.tar.gz
+cd PluriMail-v0.0.15-linux-x86_64
+ldd ./plurimail
+
+sudo install -m 0755 plurimail /usr/local/bin/plurimail
+sudo install -m 0755 plurimail-sema /usr/local/bin/plurimail-sema</code></pre>
+          <p><code>ldd</code> eksik çalışma zamanı kitaplığı gösterirse bunları dağıtımınızın paket yöneticisiyle kurun. OpenSSL çalışma zamanı sürümü ikilinin derlendiği ortamla uyumlu olmalıdır; uyum yoksa Yol B’yi kullanın.</p>
+          <p>İkililer kurulduktan sonra <a href="#veritabani">veritabanı ve ayar dosyası</a> adımına geçin.</p>
+        </section>
+        <section id="kaynaktan-derleme">
+          <h2>Geliştirme ve kaynaktan derleme</h2>
+          <p>Bu yol kaynak kodu değiştirecekler içindir. Derleme araçları yalnız bu yolda gerekir; hazır paket kullanan sunucuda bunları kurmayın.</p>
+          <h3>1. Derleme araçlarını kurun</h3>
+          <pre tabindex="0"><code>sudo apt update
+sudo apt install -y curl git ca-certificates build-essential cmake pkg-config libssl-dev postgresql-client-17
+
+curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | \
+  sh -s -- -y --profile minimal --default-toolchain 1.100.0
+. "$HOME/.cargo/env"
+
+rustc +1.100.0 --version</code></pre>
+          <p>Node.js 20.19 veya daha yeni bir 20.x sürümü ya da 22.12 ve üzeri gerekir. Dağıtım paketi bu sürümleri karşılamıyorsa NodeSource veya nvm kullanın:</p>
+          <pre tabindex="0"><code>curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+node --version
+npm --version</code></pre>
+          <h3>2. Kaynağı alın ve derleyin</h3>
+          <pre tabindex="0"><code>cd "$HOME"
+git clone --branch v0.0.15 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
+cd plurimail-kaynak
+(cd web &amp;&amp; npm ci &amp;&amp; npm run build)
+cargo +1.100.0 build --release --locked -p plurimail --bins --examples
+
+sudo install -m 0755 target/release/plurimail /usr/local/bin/plurimail
+sudo install -m 0755 target/release/examples/sema /usr/local/bin/plurimail-sema</code></pre>
+          <p>Ön yüz paketi <code>web/dist</code> içinde üretilir ve Rust derlemesi onu ikiliye ekler. Derleme bittikten sonra <a href="#veritabani">veritabanı ve ayar dosyası</a> adımına geçin.</p>
+        </section>
+        <section id="veritabani">
+          <h2>Veritabanı ve ayar dosyası</h2>
+          <p>Örnekte yerel PostgreSQL’in işletim sistemi hesabı <code>postgres</code> kabul edilir. Uzak veritabanı kullanıyorsanız rolü ve veritabanını o sunucuda oluşturun.</p>
+          <pre tabindex="0"><code>sudo -u postgres createuser --pwprompt --no-superuser --no-createdb --no-createrole plurimail
+sudo -u postgres createdb --owner=plurimail plurimail
+psql -h 127.0.0.1 -U plurimail -d plurimail -W -c 'select current_user;'</code></pre>
+          <p>PluriMail için ayrı bir işletim sistemi hesabı ve dizinler açın. Ayar dosyası bu hesaba ait olur; Ayarlar ekranından yapılan değişiklikler aynı dizine yazılır.</p>
+          <pre tabindex="0"><code>id -u plurimail &gt;/dev/null 2&gt;&amp;1 || \
+  sudo useradd --system --user-group --home-dir /srv/plurimail --shell /usr/sbin/nologin plurimail
+sudo install -d -o plurimail -g plurimail -m 0700 /etc/plurimail /srv/plurimail /srv/plurimail/veri
+sudo install -o plurimail -g plurimail -m 0600 plurimail.example.toml /etc/plurimail/plurimail.toml</code></pre>
+          <p>Komut, paketi açtığınız dizindeki veya kaynak deposundaki örnek dosyayı kullanır. 32 baytlık anahtar veri dizininde oluşturulur:</p>
+          <pre tabindex="0"><code>sudo -u plurimail sh -c '
+  test -e /srv/plurimail/veri/key &amp;&amp; exit 0
+  umask 077
+  set -C
+  head -c 32 /dev/urandom &gt; /srv/plurimail/veri/key
+'</code></pre>
+          <p>Ayar dosyasında <code>data_dir</code> mutlak yol, <code>listen</code> yerel adres ve <code>database_url</code> PostgreSQL bağlantı adresi olur. Parolada <code>@</code>, <code>:</code>, <code>/</code> veya <code>%</code> varsa yüzde kodlaması kullanın; <code>@</code> karakteri <code>%40</code> olur. Diğer yedi ayarı örnekteki değerlerle bırakabilirsiniz.</p>
+          <pre tabindex="0"><code>data_dir = "/srv/plurimail/veri"
+listen = "127.0.0.1:8787"
+database_url = "postgres://plurimail:PAROLA@127.0.0.1:5432/plurimail"</code></pre>
+          <dl class="stack">
+            <div><dt>ek_siniri</dt><dd>Gövde ve eklerin toplam yükleme sınırı; bayt cinsindendir.</dd></div>
+            <div><dt>dolum_hesap</dt><dd>Kaydedilir; ilk eşitlemeyi şu an sınırlamaz.</dd></div>
+            <div><dt>parca_genisligi</dt><dd>Eşitleme grubu boyutu; liste sayfası sabit 50 satırdır.</dd></div>
+            <div><dt>baglanma_suresi</dt><dd>Ağ bağlantısı ve IMAP komut bekleme süresi, saniye.</dd></div>
+            <div><dt>komut_suresi</dt><dd>Bir sonraki IDLE beklemesini belirler, saniye.</dd></div>
+            <div><dt>gonderim_suresi</dt><dd>SMTP gönderim zaman aşımı, saniye.</dd></div>
+            <div><dt>oauth_suresi</dt><dd>OAuth kod değişimi ve belirteç yenileme zaman aşımı, saniye.</dd></div>
+          </dl>
+          <h3>Şemayı kurun</h3>
+          <p>Boş veritabanında bu adımı bir kez çalıştırın. Bağlantı adresini kabuk geçmişine yazmayın. Yükseltmede yeni ikiliyi başlatmadan önce aynı komutu tekrar çalıştırın.</p>
+          <pre tabindex="0"><code>sudo -u plurimail bash -c '
+  read -rs -p "PostgreSQL bağlantı adresi: " PLURIMAIL_DATABASE_URL || exit 1
+  printf "\n"
+  export PLURIMAIL_DATABASE_URL
+  exec /usr/local/bin/plurimail-sema
+'</code></pre>
+        </section>
+        <section id="servis">
+          <h2>Servisi başlatın</h2>
+          <p>İlk açılışı terminalde yapabilirsiniz; terminal kapanırsa süreç de kapanır. Servis olarak çalıştırmak için aşağıdaki systemd birimini kullanın. Uygulama root ile çalışmaz.</p>
+          <pre tabindex="0"><code>sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml /usr/local/bin/plurimail</code></pre>
+          <pre tabindex="0"><code>sudo tee /etc/systemd/system/plurimail.service &gt;/dev/null &lt;&lt;'UNIT'
+[Unit]
+Description=PluriMail
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=plurimail
+Group=plurimail
+WorkingDirectory=/srv/plurimail
+Environment=PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml
+ExecStart=/usr/local/bin/plurimail
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now plurimail
+sudo systemctl status plurimail --no-pager</code></pre>
+          <p>Servis açılmazsa <code>sudo journalctl -u plurimail -n 50 --no-pager</code> ile günlüğe bakın. Tarayıcı sunucudaysa <code>http://127.0.0.1:8787/</code> adresini açın; başka bir bilgisayardaysanız kendi makinenizde SSH tüneli kullanın:</p>
+          <pre tabindex="0"><code>ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 yonetici@sunucu</code></pre>
+          <p>Kurulum ekranında giriş parolasını oluşturun. Bu parola PostgreSQL parolasından ve posta hesabı parolalarından ayrıdır. Ardından hazır durumunu doğrulayın:</p>
+          <pre tabindex="0"><code>curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/hazir</code></pre>
+          <p>İlk parola oluşturulduktan sonra <code>204</code> dönmelidir; daha önce <code>503</code> görülür. Bu kontrol geçmeden HTTPS’i dışarı açmayın.</p>
+        </section>
+        <section id="https">
+          <h2>HTTPS ve ters vekil</h2>
+          <p>DNS’te alan adını sunucuya yönlendirin; güvenlik duvarında TCP 80 ve 443 açık olsun. PostgreSQL’in 5432 ve PluriMail’in 8787 bağlantı noktalarını yerel erişime ayırın. Nginx ve Certbot’u kurun:</p>
+          <pre tabindex="0"><code>sudo apt install -y nginx certbot python3-certbot-nginx
+sudo install -d -m 0755 /var/www/plurimail-acme
+
+sudo tee /etc/nginx/conf.d/plurimail.conf &gt;/dev/null &lt;&lt;'NGINX'
+server {
+    listen 80;
+    server_name posta.ornek.com;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/plurimail-acme;
+    }
+    location / { return 404; }
+}
+NGINX
+
+sudo nginx -t &amp;&amp; sudo nginx -s reload
+sudo certbot certonly --webroot -w /var/www/plurimail-acme \
+  --cert-name posta.ornek.com -d posta.ornek.com</code></pre>
+          <p>Sertifikayı aldıktan sonra aynı dosyayı HTTPS yapılandırmasıyla değiştirin. <code>posta.ornek.com</code> yerine kendi alan adınızı yazın.</p>
+          <pre tabindex="0"><code>sudo tee /etc/nginx/conf.d/plurimail.conf &gt;/dev/null &lt;&lt;'NGINX'
+server {
+    listen 80;
+    server_name posta.ornek.com;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/plurimail-acme;
+    }
+    location / { return 301 https://posta.ornek.com$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    server_name posta.ornek.com;
+    ssl_certificate /etc/letsencrypt/live/posta.ornek.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/posta.ornek.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        client_max_body_size 26m;
+    }
+}
+NGINX
+
+sudo nginx -t &amp;&amp; sudo nginx -s reload</code></pre>
+          <p>Giriş denemelerinin tarayıcının IP adresine göre sayılması için Nginx’in gördüğü güvenilir kaynak adresini servise verin. Ayarlar ekranında ek sınırını yükseltirseniz <code>client_max_body_size</code> değerini de değiştirin.</p>
+          <pre tabindex="0"><code>sudo install -d /etc/systemd/system/plurimail.service.d
+sudo tee /etc/systemd/system/plurimail.service.d/ters-vekil.conf &gt;/dev/null &lt;&lt;'UNIT'
+[Service]
+Environment=PLURIMAIL_TRUSTED_PROXY_IP=127.0.0.1
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl restart plurimail</code></pre>
+          <p>Certbot zamanlayıcısı varsa <code>sudo systemctl enable --now certbot.timer</code> ile etkinleştirin. Sertifika yenilendiğinde Nginx’i yeniden yükleyen bir kanca ekleyin ve <code>sudo certbot renew --dry-run</code> ile deneyin. Son olarak <code>https://posta.ornek.com/</code> üzerinden giriş yapıp <code>/hazir</code> yanıtını yeniden kontrol edin.</p>
+        </section>
+        <section id="oauth">
+          <h2>OAuth kayıtları</h2>
+          <p>Dönüş adresi, PluriMail’i tarayıcıda açtığınız adresin <code>/oauth/donus</code> yoludur; örnek: <code>https://posta.ornek.com/oauth/donus</code>. <strong>Ayarlar → Posta sağlayıcıları</strong> ekranı bu adresi gösterir ve kopyalar.</p>
+          <dl class="stack">
+            <div><dt>Google</dt><dd>Web application kaydı ve yetkili dönüş adresi. Posta kapsamı <code>https://mail.google.com/</code>. Kişisel Gmail’de Testing durumundaysa Test users listesi gerekir.</dd></div>
+            <div><dt>Microsoft</dt><dd>Entra uygulama kaydı, HTTPS dönüş adresi ve istemci sırrı. Kod <code>IMAP.AccessAsUser.All</code>, <code>SMTP.Send</code> ve oturum yenileme için <code>offline_access</code> ister; yalnızca posta al seçeneğinde SMTP kapsamı istenmez.</dd></div>
+            <div><dt>Yandex</dt><dd>Web services kaydı, dönüş adresi ve izinler <code>mail:imap_full</code> ile gönderim için <code>mail:smtp</code>.</dd></div>
+          </dl>
+          <p>İstemci kimliğini, gerekiyorsa sırrı ve dönüş adresini aynı ekrana girin. Sır yerel kasayla şifrelenir; sağlayıcı iznini hesap sahibi verir.</p>
+        </section>
+        <section id="ilk-hesap">
+          <h2>İlk hesap ve klasörler</h2>
+          <ol>
+            <li><strong>Parolayla bağlanacaksanız</strong> tam e-posta adresini yazıp <strong>Sunucuları bul</strong> seçeneğini kullanın. PluriMail bilinen ayarlara ve DNS SRV kayıtlarına bakar. Eksik sunucu bilgilerini <strong>Gelişmiş sunucu ayarları</strong> bölümünden tamamlayın. IMAP ve SMTP güvenliği ayrı seçilir; <strong>Yalnızca posta al</strong> gönderimi kapatır.</li>
+            <li><strong>OAuth ile bağlanacaksanız</strong> önceki bölümdeki kaydı oluşturun, <strong>Hesap ekle</strong> ekranından sağlayıcıya gidin ve doğru posta hesabına izin verin.</li>
+            <li><strong>Ayarlar → Klasörler</strong> ekranında sunucu klasörlerini eşleyin. Gelen Kutusu eşlemesi, o hesabın ortak gelen kutusuna katılmasını belirler. İki veya daha fazla hesapla açılış görünümü <strong>Tüm Gelen Kutuları</strong> olur.</li>
+          </ol>
+          <p>Bağlantı sorunlarında <strong>Ayarlar → Hesaplar → Yeniden bağlan</strong> düğmesini kullanın. OAuth izni dolduysa aynı hesaba yeniden izin verin; bekleyen iletiler bağlantı doğrulanınca kuyruğa girer.</p>
+        </section>
+        <section id="yedek-ve-yukseltme">
+          <h2>Yedek ve yükseltme</h2>
+          <p><code>pg_dump</code>, <code>pg_restore</code> ve <code>psql</code> araçları servis kullanıcısının PATH’inde olmalıdır. Yedek PostgreSQL dökümünü, anahtarı, kasa dosyasını, varsa OAuth ayarlarını ve kuyruk dosyalarını birlikte saklar.</p>
+          <pre tabindex="0"><code>sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml \
+  /usr/local/bin/plurimail --yedek</code></pre>
+          <p>Günlük zamanlama için örnek birim ve zamanlayıcı:</p>
+          <pre tabindex="0"><code>sudo install -m 0644 ops/plurimail-yedek.service /etc/systemd/system/
+sudo install -m 0644 ops/plurimail-yedek.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now plurimail-yedek.timer</code></pre>
+          <p>Yeni sürüme geçerken servisi durdurun, yedek alın, ikilileri değiştirin ve şema komutunu yeniden çalıştırın. Ayar dosyasını ve anahtarı koruyun. Geri dönüş boş bir hedefe yapılır; yedek dizinini komutun gösterdiği yoldan alın.</p>
+          <pre tabindex="0"><code>sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml \
+  /usr/local/bin/plurimail --yedekten-don /srv/plurimail/veri/backup/YEDEK_DIZINI</code></pre>
+        </section>
+        <section id="yardim">
+          <h2>Takıldığınızda</h2>
+          <ul>
+            <li><code>/hazir</code> ilk giriş parolasından önce <code>503</code> verir. Sonrasında da <code>503</code> görürseniz veritabanı bağlantısını, şema kurulumunu ve <code>key</code> dosyasını kontrol edin.</li>
+            <li>Nginx <code>502</code> döndürüyorsa <code>curl -I http://127.0.0.1:8787/hazir</code> ve <code>sudo systemctl status plurimail</code> ile uygulamayı denetleyin.</li>
+            <li>Dönüş adresi uyuşmuyorsa tarayıcı, PluriMail ayarı ve sağlayıcı kaydındaki şema, alan adı, bağlantı noktası ve <code>/oauth/donus</code> yolunu karşılaştırın.</li>
+            <li>IMAP veya SMTP reddedilirse adresi, uygulama parolası gerekip gerekmediğini ve sağlayıcı izinlerini kontrol edin.</li>
+            <li>Hesap bağlı ama Gelen Kutusu boşsa klasör eşlemesine bakın.</li>
+          </ul>
+        </section>
+        <div class="actions"><a class="button" href="./ozellikler.html">Posta özellikleri ve ayarlar</a><a class="button" href="./mimari.html">Mimari ve ölçümler</a></div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="container footer-inner">
+      <a href="./index.html" aria-label="PluriMail ana sayfa"><img class="footer-brand" src="./logo.png" width="640" height="170" alt="PluriMail"></a>
+      <nav aria-label="Alt menü">
+        <a href="./index.html">Ana sayfa</a>
+        <a href="./neden-plurimail.html">Neden PluriMail?</a>
+        <a href="./ozellikler.html">Özellikler</a>
+        <a href="./indir.html">İndir</a>
+        <a href="./kurulum.html">Sunucu kurulumu</a>
+        <a href="./mimari.html">Mimari</a>
+        <a href="./hakkimizda.html">Hakkımızda</a>
+        <a href="./gizlilik.html">Gizlilik</a>
+        <a href="./index.html#demo">Demo</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

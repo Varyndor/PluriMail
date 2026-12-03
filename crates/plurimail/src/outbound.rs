@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -70,21 +68,30 @@ impl Queue {
     }
 
     pub async fn work(self, setup: std::sync::Arc<Setup>) {
-        loop {
-            match self.run_due(&setup).await {
+        let (_stop, signal) = tokio::sync::watch::channel(false);
+        self.work_until(setup, signal).await;
+    }
+
+    pub(crate) async fn work_until(self, setup: std::sync::Arc<Setup>, mut stop: tokio::sync::watch::Receiver<bool>) {
+        while !*stop.borrow() {
+            match self.run_due(&setup, &stop).await {
                 Ok(()) => {}
                 Err(error) => tracing::warn!("{error}"),
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                changed = stop.changed() => if changed.is_err() { return; },
+            }
         }
     }
 
-    async fn run_due(&self, setup: &Setup) -> Result<(), String> {
+    async fn run_due(&self, setup: &Setup, stop: &tokio::sync::watch::Receiver<bool>) -> Result<(), String> {
         let ids: Vec<String> = sqlx::query_scalar(
             "select id from outbound where status in ('kuyrukta','kopya_yok','verildi')
              and next_attempt_at <= now() and starts_with(path, $1) order by next_attempt_at, id limit 16",
         ).bind(self.prefix()).fetch_all(&self.pool).await.map_err(|_| "gönderim kuyruğu okunamadı".to_string())?;
         for id in ids {
+            if *stop.borrow() { break; }
             if let Err(error) = self.process(&id, setup).await {
                 tracing::debug!("gönderim işi tamamlanamadı: {error}");
             }

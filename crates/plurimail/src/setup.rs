@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -11,6 +9,162 @@ use sqlx::PgPool;
 use tokio::sync::{OnceCell, Semaphore};
 
 static PASSWORD_WORK: OnceLock<Semaphore> = OnceLock::new();
+
+#[cfg(all(windows, feature = "masaustu"))]
+fn windows_user_sid() -> Result<String, String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let error = "Windows kullanıcı kimliği okunamadı.";
+    unsafe {
+        let mut handle = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle) == 0 {
+            return Err(error.into());
+        }
+        let token = OwnedHandle::from_raw_handle(handle);
+        let mut length = 0;
+        GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut length);
+        if (length as usize) < std::mem::size_of::<TOKEN_USER>() {
+            return Err(error.into());
+        }
+        // TokenUser contains a pointer into the suitably aligned output buffer.
+        let mut buffer = vec![0usize; (length as usize).div_ceil(std::mem::size_of::<usize>())];
+        if GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            length,
+            &mut length,
+        ) == 0
+        {
+            return Err(error.into());
+        }
+        let mut text = null_mut();
+        let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
+        if ConvertSidToStringSidW(user.User.Sid, &mut text) == 0 {
+            return Err(error.into());
+        }
+        let length = (0..).take_while(|&index| *text.add(index) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        LocalFree(text.cast());
+        Ok(sid)
+    }
+}
+
+#[cfg(all(windows, feature = "masaustu"))]
+pub fn private_windows_directory(path: &Path, allow_existing: bool) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::MetadataExt;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{
+        ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, LocalFree,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
+        SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES};
+    use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT};
+
+    let sid = windows_user_sid()?;
+    // The default owner of a directory created by an elevated token may be Administrators.
+    let owner = format!("O:{sid}");
+    let user_ace = format!("(A;OICI;FA;;;{sid})");
+    let security_info = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    let sddl: Vec<_> = format!("{owner}D:P{user_ace}").encode_utf16().chain([0]).collect();
+    let mut descriptor = null_mut();
+    // The terminated SDDL and path live for both Win32 calls. The returned descriptor belongs to LocalFree.
+    let created = unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
+            return Err("Profilin erişim kuralları hazırlanamadı.".into());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let success = CreateDirectoryW(name.as_ptr(), &attributes) != 0;
+        let result = if success {
+            ERROR_SUCCESS
+        } else {
+            GetLastError()
+        };
+        LocalFree(descriptor);
+        result
+    };
+    if created != ERROR_SUCCESS && !(allow_existing && created == ERROR_ALREADY_EXISTS) {
+        return Err("Profil dizini oluşturulamadı.".into());
+    }
+    let validate = || {
+        let metadata = path
+            .symlink_metadata()
+            .map_err(|_| "Profil dizini okunamadı.")?;
+        if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err("Profil dizini geçersiz.".into());
+        }
+        // Both Windows APIs return local allocations. Read the terminated string before releasing it.
+        let current = unsafe {
+            let mut actual = null_mut();
+            if GetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                security_info,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                &mut actual,
+            ) != ERROR_SUCCESS
+            {
+                return Err("Profil dizininin izinleri okunamadı.".into());
+            }
+            let mut text = null_mut();
+            let mut length = 0;
+            let converted = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                actual,
+                1,
+                security_info,
+                &mut text,
+                &mut length,
+            );
+            LocalFree(actual);
+            if converted == 0 || text.is_null() {
+                return Err("Profil dizininin izinleri okunamadı.".into());
+            }
+            let utf16 = std::slice::from_raw_parts(text, length as usize);
+            let current = String::from_utf16_lossy(utf16)
+                .trim_end_matches('\0')
+                .to_owned();
+            LocalFree(text.cast());
+            current
+    };
+        let dacl = current.strip_prefix(&owner).and_then(|rest| {
+            rest.strip_prefix("D:PAI").or_else(|| rest.strip_prefix("D:P"))
+        });
+        match dacl {
+            Some("(A;OICI;FA;;;OW)") => Ok(()),
+            Some(ace) if ace == user_ace => Ok(()),
+            _ => Err("Profil dizininin kullanıcı izinleri geçersiz.".into()),
+        }
+    };
+    let result = validate();
+    if result.is_err() && !allow_existing && created == ERROR_SUCCESS {
+        let _ = std::fs::remove_dir(path);
+    }
+    result
+}
 
 pub struct Setup {
     url: String,
@@ -57,6 +211,13 @@ impl Setup {
 
     pub async fn pool(&self) -> Result<&PgPool, String> {
         self.pool.get_or_try_init(|| crate::db::pool(&self.url)).await
+    }
+
+    #[cfg(feature = "masaustu")]
+    pub async fn close_pool(&self) {
+        if let Some(pool) = self.pool.get() {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), pool.close()).await;
+        }
     }
 
     pub(crate) async fn mailbox(&self) -> Result<crate::mailbox::Box, String> {
@@ -169,10 +330,34 @@ impl Setup {
     }
 
     pub async fn db_secret(&self) -> Result<String, String> {
-        let path = self.root.join("db.vault");
+        Self::read_db_secret(&self.root)
+    }
+
+    pub fn read_db_secret(root: &Path) -> Result<String, String> {
+        let path = root.join("db.vault");
         owner_only(&path)?;
         let stored = std::fs::read_to_string(path).map_err(|_| "kasa yok".to_string())?;
-        vault_of(self)?.open(stored.trim())
+        crate::vault::Vault::new(&Self::key(root)?).open(stored.trim())
+    }
+
+    #[cfg(feature = "masaustu")]
+    pub fn prepare_desktop_vault(root: &Path, password: &str) -> Result<(), String> {
+        std::fs::create_dir(root).map_err(|_| "Kasa dizini oluşturulamadı.")?;
+        let mut key = [0u8; 32];
+        getrandom::fill(&mut key).map_err(|_| "Kasa anahtarı üretilemedi.")?;
+        write_secret_once(&root.join("key"), &key)?;
+        let encrypted = crate::vault::Vault::new(&key).seal(password)?;
+        write_secret_once(&root.join("db.vault"), encrypted.as_bytes())
+    }
+
+    #[cfg(feature = "masaustu")]
+    pub fn reseal_desktop_vault(root: &Path, password: &str) -> Result<(), String> {
+        let sealed = crate::vault::Vault::new(&Self::key(root)?).seal(password)?;
+        let mut file = tempfile::NamedTempFile::new_in(root).map_err(|_| "Hedef veritabanı kasası açılamadı.")?;
+        file.write_all(sealed.as_bytes()).and_then(|_| file.as_file().sync_all())
+            .map_err(|_| "Hedef veritabanı kasası yazılamadı.")?;
+        file.persist(root.join("db.vault")).map_err(|_| "Hedef veritabanı kasası değiştirilemedi.")?;
+        Ok(())
     }
 
     pub async fn take_db_pass(&self, confirmed: bool) -> Result<(), String> {

@@ -1,7 +1,6 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 pub mod accounts;
 pub mod backup;
+pub mod calisma;
 pub mod config;
 pub mod db;
 pub mod engine;

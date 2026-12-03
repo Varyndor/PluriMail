@@ -1,9 +1,9 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use std::sync::Arc;
 
 use axum::extract::{Form, Query, State};
@@ -12,15 +12,20 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, broadcast, oneshot};
 
 use crate::accounts::{AccountBook, OAuthApp, Provider, TRASH_FOLDER_LABEL};
 use crate::session::{Login, Security};
 
+#[cfg(feature = "masaustu")]
+mod masaustu_oauth;
+
 #[derive(Clone)]
 struct Gate {
+    marks: broadcast::Sender<Mark>,
     setup: Option<Arc<crate::setup::Setup>>,
     config: Option<Arc<std::path::PathBuf>>,
     sessions: Arc<Mutex<VecDeque<(String, Instant)>>>,
@@ -28,24 +33,93 @@ struct Gate {
     trusted_proxy: Option<IpAddr>,
     account_writes: Arc<Mutex<()>>,
     oauth_requests: Arc<Mutex<HashMap<String, OAuthRequest>>>,
+    #[cfg(feature = "masaustu")]
+    desktop_callback: Option<std::net::SocketAddr>,
 }
 
+impl Gate {
+    fn is_desktop(&self) -> bool {
+        #[cfg(feature = "masaustu")]
+        { self.desktop_callback.is_some() }
+        #[cfg(not(feature = "masaustu"))]
+        { false }
+    }
+
+    fn oauth_app(&self, provider: Provider) -> Result<OAuthApp, String> {
+        #[cfg(feature = "masaustu")]
+        if let Some(callback) = self.desktop_callback {
+            return OAuthApp::desktop(provider, format!("http://{callback}/oauth/donus"));
+        }
+        self.setup.as_ref().ok_or("Kurulum yok.")?.oauth.app(provider)
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct Mark {
+    account: String,
+    folder: String,
+    uid: u32,
+}
+
+static GATE: OnceLock<Gate> = OnceLock::new();
 const SESSION_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+const OAUTH_AGE: Duration = Duration::from_secs(600);
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const SESSION_COOKIE: &str = "oturum";
+
+pub async fn serve_config(
+    url: &str,
+    root: &std::path::Path,
+    config: &std::path::Path,
+) -> Result<(String, oneshot::Sender<()>), String> {
+    let setup = Arc::new(crate::setup::Setup::open(url, root));
+    let (marks, _) = broadcast::channel(32);
+    let gate = Gate {
+        marks,
+        setup: Some(setup),
+        config: Some(Arc::new(config.to_path_buf())),
+        sessions: Arc::new(Mutex::new(VecDeque::new())),
+        fails: Arc::new(Mutex::new(HashMap::new())),
+        trusted_proxy: None,
+        account_writes: Arc::default(),
+        oauth_requests: Arc::default(),
+        #[cfg(feature = "masaustu")]
+        desktop_callback: None,
+    };
+    bind("127.0.0.1:0", gate).await
+}
+
+pub async fn serve_setup(
+    url: &str,
+    root: &std::path::Path,
+) -> Result<(String, oneshot::Sender<()>), String> {
+    let setup = Arc::new(crate::setup::Setup::open(url, root));
+    let (marks, _) = broadcast::channel(32);
+    let gate = Gate {
+        marks,
+        setup: Some(setup),
+        config: None,
+        sessions: Arc::new(Mutex::new(VecDeque::new())),
+        fails: Arc::new(Mutex::new(HashMap::new())),
+        trusted_proxy: None,
+        account_writes: Arc::default(),
+        oauth_requests: Arc::default(),
+        #[cfg(feature = "masaustu")]
+        desktop_callback: None,
+    };
+    bind("127.0.0.1:0", gate).await
+}
+
+pub async fn listen(address: &str, url: &str, root: &std::path::Path, config: &std::path::Path) -> Result<(), String> {
+    let setup = Arc::new(crate::setup::Setup::open(url, root));
+    listen_with(address, setup, config).await
+}
 
 pub async fn listen_with(address: &str, setup: Arc<crate::setup::Setup>, config: &std::path::Path) -> Result<(), String> {
     let trusted_proxy = std::env::var_os("PLURIMAIL_TRUSTED_PROXY_IP").map(|value| {
         value.to_str().and_then(|ip| ip.parse().ok()).ok_or("PLURIMAIL_TRUSTED_PROXY_IP geçersiz")
     }).transpose()?;
-    let gate = Gate {
-        setup: Some(setup),
-        config: Some(Arc::new(config.to_path_buf())),
-        sessions: Arc::new(Mutex::new(VecDeque::new())),
-        fails: Arc::new(Mutex::new(HashMap::new())),
-        trusted_proxy,
-        account_writes: Arc::default(),
-        oauth_requests: Arc::default(),
-    };
+    let gate = configured_gate(setup, config, trusted_proxy);
     let app = router(gate).into_make_service_with_connect_info::<std::net::SocketAddr>();
     let listener = TcpListener::bind(address)
         .await
@@ -57,11 +131,223 @@ pub async fn listen_with(address: &str, setup: Arc<crate::setup::Setup>, config:
         .map_err(|_| "kapı kapandı".to_string())
 }
 
+fn configured_gate(setup: Arc<crate::setup::Setup>, config: &std::path::Path, trusted_proxy: Option<IpAddr>) -> Gate {
+    let (marks, _) = broadcast::channel(32);
+    Gate {
+        marks,
+        setup: Some(setup),
+        config: Some(Arc::new(config.to_path_buf())),
+        sessions: Arc::new(Mutex::new(VecDeque::new())),
+        fails: Arc::new(Mutex::new(HashMap::new())),
+        trusted_proxy,
+        account_writes: Arc::default(),
+        oauth_requests: Arc::default(),
+        #[cfg(feature = "masaustu")]
+        desktop_callback: None,
+    }
+}
+
+#[cfg(feature = "masaustu")]
+pub use desktop::{ACCESS_COOKIE, DesktopHttp, serve_desktop};
+
+#[cfg(feature = "masaustu")]
+mod desktop {
+    use super::*;
+    use axum::http::{Method, header};
+    use axum::middleware::{self, Next};
+    use std::io::{self, Write};
+    use std::path::Path;
+    use subtle::ConstantTimeEq;
+
+    pub const ACCESS_COOKIE: &str = "plurimail_masaustu";
+    const SESSION_PROOF: &str = "PluriMail masaüstü oturumu";
+
+    pub struct DesktopHttp {
+        pub url: url::Url,
+        pub access: String,
+        pub session: Option<String>,
+        gate: Gate,
+        stop: Option<oneshot::Sender<()>>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl DesktopHttp {
+        pub async fn signed_in(&self, token: &str) -> bool {
+            session_valid(&self.gate, token).await
+        }
+
+        pub async fn shutdown(mut self) {
+            if let Some(stop) = self.stop.take() {
+                let _ = stop.send(());
+            }
+            if tokio::time::timeout(Duration::from_secs(5), &mut self.task).await.is_err() {
+                self.task.abort();
+                let _ = (&mut self.task).await;
+            }
+        }
+    }
+
+    impl Drop for DesktopHttp {
+        fn drop(&mut self) { self.task.abort(); }
+    }
+
+    pub(super) fn remember(gate: &Gate) -> Result<(), String> {
+        let setup = gate.setup.as_ref().ok_or("Kurulum yok.")?;
+        let config = gate.config.as_ref().ok_or("Masaüstü ayar yolu yok.")?;
+        let path = config.with_file_name("masaustu-oturum");
+        let vault = crate::vault::Vault::new(&crate::setup::Setup::key(setup.root())?);
+        let proof = vault.seal(SESSION_PROOF)?;
+        let mut staged = tempfile::NamedTempFile::new_in(path.parent().ok_or("Masaüstü ayar yolu yok.")?)
+            .map_err(|_| "Masaüstü oturumu kaydedilemedi.")?;
+        staged.write_all(proof.as_bytes()).and_then(|_| staged.as_file().sync_all())
+            .map_err(|_| "Masaüstü oturumu kaydedilemedi.")?;
+        staged.persist(path).map_err(|_| "Masaüstü oturumu kaydedilemedi.")?;
+        Ok(())
+    }
+
+    pub(super) fn forget(gate: &Gate) -> Result<(), String> {
+        let config = gate.config.as_ref().ok_or("Masaüstü ayar yolu yok.")?;
+        match std::fs::remove_file(config.with_file_name("masaustu-oturum")) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("Masaüstü oturum kaydı kaldırılamadı."),
+        }
+        .map_err(str::to_owned)
+    }
+
+    async fn resume(setup: &crate::setup::Setup, config: &Path) -> Result<Option<String>, String> {
+        let proof = match std::fs::read_to_string(config.with_file_name("masaustu-oturum")) {
+            Ok(proof) => proof,
+            Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => return Ok(None),
+            Err(_) => return Err("Masaüstü oturum kaydı okunamadı.".into()),
+        };
+        if !setup.ready().await? { return Ok(None); }
+        let vault = crate::vault::Vault::new(&crate::setup::Setup::key(setup.root())?);
+        // A restored profile with a different vault must establish its own session.
+        if !vault.open(&proof).is_ok_and(|value| value == SESSION_PROOF) { return Ok(None); }
+        new_session_token().map(Some)
+    }
+
+    pub async fn serve_desktop(setup: Arc<crate::setup::Setup>, config: &std::path::Path) -> Result<DesktopHttp, String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "Yerel bağlantı açılamadı.")?;
+        let address = listener.local_addr().map_err(|_| "Yerel bağlantı adresi okunamadı.")?;
+        let host = address.to_string();
+        let origin = format!("http://{host}");
+        let url = url::Url::parse(&origin).map_err(|_| "Yerel bağlantı adresi geçersiz.")?;
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|_| "Yerel erişim hazırlanamadı.")?;
+        let access = bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let expected = access.clone();
+        let session = resume(&setup, config).await?;
+        let mut gate = configured_gate(setup, config, None);
+        if let Some(token) = &session {
+            gate.sessions.lock().await.push_back((token.clone(), Instant::now()));
+        }
+        let receiver = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "Posta izni dönüş bağlantısı açılamadı.")?;
+        gate.desktop_callback = Some(receiver.local_addr().map_err(|_| "Posta izni dönüş adresi okunamadı.")?);
+        let app = router(gate.clone()).layer(middleware::from_fn(
+            move |request: axum::extract::Request, next: Next| {
+                let headers = request.headers();
+                let same_host = headers.get(header::HOST).is_some_and(|value| value == host.as_str());
+                let same_origin = headers.get(header::ORIGIN).is_some_and(|value| value == origin.as_str());
+                let needs_origin = !matches!(*request.method(), Method::GET | Method::HEAD)
+                    || headers.contains_key(header::UPGRADE);
+                let allowed = same_host && (!needs_origin || same_origin)
+                    && cookie(headers, ACCESS_COOKIE).is_some_and(|token| {
+                        bool::from(token.as_bytes().ct_eq(expected.as_bytes()))
+                    });
+                async move {
+                    if !allowed { return StatusCode::FORBIDDEN.into_response(); }
+                    let mut response = next.run(request).await;
+                    response.headers_mut().append(header::CONTENT_SECURITY_POLICY, axum::http::HeaderValue::from_static(
+                        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://ipc.localhost ipc:; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+                    ));
+                    response
+                }
+            },
+        )).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let (stop, signal) = oneshot::channel();
+        let callback_gate = gate.clone();
+        let task = tokio::spawn(async move {
+            let (close_callback, callback_signal) = oneshot::channel();
+            let serve = axum::serve(listener, app).with_graceful_shutdown(async {
+                let _ = signal.await;
+                let _ = close_callback.send(());
+            });
+            let _ = tokio::join!(serve, masaustu_oauth::listen(receiver, callback_gate, callback_signal));
+        });
+        Ok(DesktopHttp { url, access, session, gate, stop: Some(stop), task })
+    }
+}
+
+pub async fn listen_bare(address: &str) -> Result<(), String> {
+    let app = router(gate()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|_| "kapı açılamadı".to_string())?;
+    axum::serve(listener, app)
+        .await
+        .map_err(|_| "kapı kapandı".to_string())
+}
+
+pub async fn serve() -> Result<(String, oneshot::Sender<()>), String> {
+    bind("127.0.0.1:0", gate()).await
+}
+
+async fn bind(address: &str, gate: Gate) -> Result<(String, oneshot::Sender<()>), String> {
+    let app = router(gate).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|_| "kapı açılamadı".to_string())?;
+    let bound = listener
+        .local_addr()
+        .map_err(|_| "kapı açılamadı".to_string())?;
+    let (shutdown, signal) = oneshot::channel();
+    tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                signal.await.ok();
+            })
+            .await
+            .ok();
+    });
+    Ok((format!("http://{bound}"), shutdown))
+}
+
+pub fn changed(account: &str, folder: &str, uid: u32) {
+    let _ = gate().marks.send(Mark {
+        account: account.to_string(),
+        folder: folder.to_string(),
+        uid,
+    });
+}
+
 async fn list(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> impl IntoResponse {
     if !known(&gate, &headers).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    Json(Vec::<()>::new()).into_response()
+    Json(Vec::<Mark>::new()).into_response()
+}
+
+async fn socket(
+    State(gate): State<Gate>,
+    Query(query): Query<SessionQuery>,
+    upgrade: WebSocketUpgrade,
+) -> impl IntoResponse {
+    if query.oturum.as_deref() != Some("var") {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    upgrade.on_upgrade(move |socket| push(socket, gate)).into_response()
+}
+
+async fn push(mut socket: WebSocket, gate: Gate) {
+    let mut marks = gate.marks.subscribe();
+    while let Ok(mark) = marks.recv().await {
+        let text = serde_json::to_string(&mark).unwrap_or_default();
+        if socket.send(Message::text(text)).await.is_err() {
+            return;
+        }
+    }
 }
 
 fn form_from<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, ()> {
@@ -202,6 +488,8 @@ async fn provider_settings_page(
     State(gate): State<Gate>, headers: axum::http::HeaderMap, Query(query): Query<ProviderSettingsQuery>,
 ) -> Result<axum::response::Response, StatusCode> {
     if !known(&gate, &headers).await { return Err(StatusCode::UNAUTHORIZED); }
+    #[cfg(feature = "masaustu")]
+    if gate.is_desktop() { return Ok(masaustu_oauth::settings()); }
     let session = session_token(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let setup = gate.setup.as_ref().ok_or(StatusCode::NOT_FOUND)?;
     let notice = if query.sonuc.as_deref() == Some("kaydedildi") { "Sağlayıcı ayarı kaydedildi." } else { "" };
@@ -212,6 +500,7 @@ async fn save_provider_settings(
     State(gate): State<Gate>, headers: axum::http::HeaderMap, Form(form): Form<ProviderSettingsForm>,
 ) -> Result<axum::response::Response, StatusCode> {
     if !known(&gate, &headers).await { return Err(StatusCode::UNAUTHORIZED); }
+    if gate.is_desktop() { return Err(StatusCode::METHOD_NOT_ALLOWED); }
     let session = session_token(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     if form.dogrulama != provider_settings_proof(session) { return Err(StatusCode::FORBIDDEN); }
     let setup = gate.setup.as_ref().ok_or(StatusCode::NOT_FOUND)?;
@@ -490,7 +779,7 @@ async fn reconnect_account(
         let provider = Provider::read(&provider).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let session = session_token(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
         return match begin_oauth(&gate, session, address, provider, !saved.smtp_enabled).await {
-            Ok(location) => Ok(axum::response::Redirect::to(&location).into_response()),
+            Ok(response) => Ok(response),
             Err(error) => Ok(render_account_settings(setup, &book, Some(address), None, &error, true).await?.into_response()),
         };
     }
@@ -963,17 +1252,28 @@ fn display_parts(content: &str, parts: Option<&str>, account: &str, folder: &str
 
 async fn known(gate: &Gate, headers: &axum::http::HeaderMap) -> bool {
     let Some(token) = session_token(headers) else { return false; };
-    gate.sessions.lock().await.iter().any(|(item, started)| item == token && started.elapsed() < SESSION_AGE)
+    session_valid(gate, token).await
+}
+
+async fn session_valid(gate: &Gate, token: &str) -> bool {
+    gate.sessions.lock().await.iter().any(|(item, started)| {
+        item == token && (gate.is_desktop() || started.elapsed() < SESSION_AGE)
+    })
 }
 
 fn session_token(headers: &axum::http::HeaderMap) -> Option<&str> {
+    cookie(headers, SESSION_COOKIE)
+}
+
+fn cookie<'a>(headers: &'a axum::http::HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get(axum::http::header::COOKIE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| {
             value.split(';').find_map(|part| {
                 let part = part.trim();
-                part.strip_prefix("oturum=")
+                let (key, value) = part.split_once('=')?;
+                (key == name).then_some(value)
             })
         })
 }
@@ -1212,7 +1512,7 @@ async fn enter(
     headers: axum::http::HeaderMap,
     Form(form): Form<LoginForm>,
 ) -> impl IntoResponse {
-    let Some(setup) = gate.setup else {
+    let Some(setup) = gate.setup.as_ref() else {
         return (StatusCode::NOT_FOUND, "giriş yok").into_response();
     };
     if !setup.runtime_ready() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
@@ -1241,24 +1541,52 @@ async fn enter(
         return axum::response::Html(login_page(true)).into_response();
     }
     gate.fails.lock().await.remove(&addr);
+    start_session(&gate).await
+}
+
+fn new_session_token() -> Result<String, String> {
     let mut bytes = [0u8; 16];
-    if getrandom::fill(&mut bytes).is_err() {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
-    let token = bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    getrandom::fill(&mut bytes).map_err(|_| "Oturum oluşturulamadı.".to_string())?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+async fn start_session(gate: &Gate) -> axum::response::Response {
+    let token = match new_session_token() {
+        Ok(token) => token,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+    };
+    let desktop = gate.is_desktop();
     let mut sessions = gate.sessions.lock().await;
-    sessions.retain(|(_, started)| started.elapsed() < SESSION_AGE);
-    if sessions.len() == 4 {
-        sessions.pop_front();
+    if desktop {
+        #[cfg(feature = "masaustu")]
+        if let Err(error) = desktop::remember(gate) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error).into_response();
+        }
+        sessions.clear();
+    } else {
+        sessions.retain(|(_, started)| started.elapsed() < SESSION_AGE);
+        if sessions.len() == 4 { sessions.pop_front(); }
     }
     sessions.push_back((token.clone(), Instant::now()));
-    drop(sessions);
-    let cookie = format!("oturum={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={}", SESSION_AGE.as_secs());
+    session_redirect(session_cookie(gate, &token, (!desktop).then_some(SESSION_AGE.as_secs())))
+}
+
+fn session_redirect(cookie: String) -> axum::response::Response {
     (
         StatusCode::SEE_OTHER,
         [(axum::http::header::SET_COOKIE, cookie), (axum::http::header::LOCATION, "/".to_string())],
     )
         .into_response()
+}
+
+fn session_cookie(gate: &Gate, token: &str, max_age: Option<u64>) -> String {
+    // The desktop WebView uses HTTP on loopback and has a separate access cookie.
+    let secure = if gate.is_desktop() { "" } else { " Secure;" };
+    let mut cookie = format!("{SESSION_COOKIE}={token}; HttpOnly;{secure} SameSite=Strict; Path=/");
+    if let Some(max_age) = max_age {
+        cookie.push_str(&format!("; Max-Age={max_age}"));
+    }
+    cookie
 }
 
 fn client_ip(peer: IpAddr, trusted_proxy: Option<IpAddr>, headers: &axum::http::HeaderMap) -> IpAddr {
@@ -1269,26 +1597,65 @@ fn client_ip(peer: IpAddr, trusted_proxy: Option<IpAddr>, headers: &axum::http::
     peer
 }
 
-async fn leave(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> impl IntoResponse {
-if let Some(token) = session_token(&headers) {
-gate.sessions.lock().await.retain(|(item, _)| item != token);
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+    use axum::http::HeaderMap;
+
+    #[test]
+    fn client_ip_only_uses_headers_from_the_configured_proxy() {
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+        let original: IpAddr = "192.0.2.4".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", "192.0.2.4".parse().unwrap());
+        assert_eq!(client_ip(peer, None, &headers), peer);
+        assert_eq!(client_ip(peer, Some(original), &headers), peer);
+        assert_eq!(client_ip(peer, Some(peer), &headers), original);
+        headers.insert("x-real-ip", "192.0.2.4, 192.0.2.5".parse().unwrap());
+        assert_eq!(client_ip(peer, Some(peer), &headers), peer);
+    }
+
+    #[tokio::test]
+    async fn browser_token_is_rejected_after_server_expiry() {
+        let mut gate = gate();
+        gate.sessions = Arc::new(Mutex::new(VecDeque::from([
+            ("fresh".into(), Instant::now()),
+            ("expired".into(), Instant::now() - SESSION_AGE),
+        ])));
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", "oturum=fresh".parse().unwrap());
+        assert!(known(&gate, &headers).await);
+        headers.insert("cookie", "oturum=expired".parse().unwrap());
+        assert!(!known(&gate, &headers).await);
+    }
 }
-let cookie = "oturum=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0".to_string();
-(
-StatusCode::SEE_OTHER,
-[(axum::http::header::SET_COOKIE, cookie), (axum::http::header::LOCATION, "/".to_string())],
-)
-.into_response()
+
+async fn leave(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> impl IntoResponse {
+    let token = session_token(&headers);
+    let desktop = gate.is_desktop();
+    if desktop || token.is_some() {
+        let _write = if desktop { Some(gate.account_writes.lock().await) } else { None };
+        let mut sessions = gate.sessions.lock().await;
+        #[cfg(feature = "masaustu")]
+        if desktop && let Err(error) = desktop::forget(&gate) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error).into_response();
+        }
+        sessions.retain(|(item, _)| !desktop && Some(item.as_str()) != token);
+        drop(sessions);
+        gate.oauth_requests.lock().await.retain(|_, request| !desktop && Some(request.session.as_str()) != token);
+    }
+    session_redirect(session_cookie(&gate, "", Some(0)))
 }
 
 async fn install(
     State(gate): State<Gate>,
     Form(form): Form<InstallForm>,
 ) -> impl IntoResponse {
-    let Some(setup) = gate.setup else {
+    let Some(setup) = gate.setup.as_ref() else {
         return (StatusCode::NOT_FOUND, "kurulum yok").into_response();
     };
     match setup.create(&form.bir, &form.iki).await {
+        Ok(()) if gate.is_desktop() => start_session(&gate).await,
         Ok(()) => axum::response::Html(install_page(Some(true))).into_response(),
         Err(error) if error == "parolalar aynı değil" => axum::response::Html(install_page(Some(false))).into_response(),
         Err(error) if error == "kurulum tamamlanmış" => (StatusCode::CONFLICT, "Kurulum zaten tamamlandı.").into_response(),
@@ -1386,6 +1753,8 @@ struct OAuthRequest {
     verifier: String,
     started: Instant,
     receive_only: bool,
+    #[cfg(feature = "masaustu")]
+    returned: Option<OAuthReturn>,
 }
 
 #[derive(Deserialize)]
@@ -1401,25 +1770,30 @@ async fn oauth_start(State(gate): State<Gate>, headers: axum::http::HeaderMap, F
     let address = form.adres.trim();
     if account_domain(address).is_none() { return (StatusCode::BAD_REQUEST, "Geçerli bir e-posta adresi girin.").into_response(); }
     match begin_oauth(&gate, session, address, form.saglayici, form.salt_alim.as_deref() == Some("1")).await {
-        Ok(location) => axum::response::Redirect::to(&location).into_response(),
+        Ok(response) => response,
         Err(error) => oauth_account_notice(&gate, address, form.saglayici, &error).await,
     }
 }
 
-async fn begin_oauth(gate: &Gate, session: &str, address: &str, provider: Provider, receive_only: bool) -> Result<String, String> {
-    let setup = gate.setup.as_ref().ok_or("Kurulum yok.")?;
-    let app = setup.oauth.app(provider)?;
+async fn begin_oauth(gate: &Gate, session: &str, address: &str, provider: Provider, receive_only: bool) -> Result<axum::response::Response, String> {
+    let app = gate.oauth_app(provider)?;
     let state = crate::accounts::oauth_nonce()?;
     let verifier = crate::accounts::oauth_nonce()?;
     let location = app.authorization(provider, address, &state, &verifier, receive_only);
     let mut requests = gate.oauth_requests.lock().await;
-    requests.retain(|_, request| request.started.elapsed() < Duration::from_secs(600)
+    requests.retain(|_, request| request.started.elapsed() < OAUTH_AGE
         && (request.session != session || request.address != address));
     if requests.len() >= 32 { return Err("Bekleyen yetkilendirme sayısı doldu. Birkaç dakika sonra yeniden deneyin.".into()); }
+    #[cfg(feature = "masaustu")]
+    let desktop = gate.is_desktop().then(|| masaustu_oauth::waiting_page(address, provider, &state, &location));
     requests.insert(state, OAuthRequest {
         session: session.into(), address: address.into(), provider, app, verifier, started: Instant::now(), receive_only,
+        #[cfg(feature = "masaustu")]
+        returned: None,
     });
-    Ok(location)
+    #[cfg(feature = "masaustu")]
+    if let Some(response) = desktop { return Ok(response); }
+    Ok(axum::response::Redirect::to(&location).into_response())
 }
 
 #[derive(Deserialize)]
@@ -1446,12 +1820,16 @@ async fn oauth_finish(State(gate): State<Gate>, headers: axum::http::HeaderMap, 
     if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
     let request = {
         let mut requests = gate.oauth_requests.lock().await;
-        requests.retain(|_, request| request.started.elapsed() < Duration::from_secs(600));
+        requests.retain(|_, request| request.started.elapsed() < OAUTH_AGE);
         if requests.get(&form.state).is_some_and(|request| request.session == session) { requests.remove(&form.state) } else { None }
     };
     let Some(request) = request else {
         return (StatusCode::BAD_REQUEST, "Bu posta izni isteği geçersiz veya süresi dolmuş. Hesap ekleme ekranından yeniden başlayın.").into_response();
     };
+    complete_oauth(&gate, request, form).await
+}
+
+async fn complete_oauth(gate: &Gate, request: OAuthRequest, form: OAuthReturn) -> axum::response::Response {
     let outcome: Result<String, String> = async {
         match form.error.as_deref() {
             Some("access_denied") => return Err("Posta erişimi izni verilmedi.".into()),
@@ -1462,11 +1840,12 @@ async fn oauth_finish(State(gate): State<Gate>, headers: axum::http::HeaderMap, 
         let tokens = request.app.exchange(request.provider, &request.address, code, &request.verifier).await?;
         let setup = gate.setup.as_ref().ok_or("Kurulum yok.")?;
         let _write = gate.account_writes.lock().await;
-        if !known(&gate, &headers).await { return Err("PluriMail oturumunun süresi doldu.".into()); }
+        if !session_valid(gate, &request.session).await { return Err("PluriMail oturumunun süresi doldu.".into()); }
         let book = setup.book().await?;
         let address = &request.address;
         let first = book.connection(address).await?.is_none();
-        book.add_oauth(address, request.provider, tokens, request.receive_only).await?;
+        let desktop_client = gate.is_desktop().then_some(request.app.client_id.as_str());
+        book.add_oauth(address, request.provider, tokens, request.receive_only, desktop_client).await?;
         let folders_bound = refresh_added_account(setup, &book, address, first).await;
         Ok(if !first { format!("{}&sonuc=baglandi", account_settings_url(address)) }
             else if folders_bound { format!("/?hesap={}&sonuc=hesap-eklendi", query_value(address)) }
@@ -1474,7 +1853,7 @@ async fn oauth_finish(State(gate): State<Gate>, headers: axum::http::HeaderMap, 
     }.await;
     match outcome {
         Ok(location) => axum::response::Redirect::to(&location).into_response(),
-        Err(error) => oauth_account_notice(&gate, &request.address, request.provider, &error).await,
+        Err(error) => oauth_account_notice(gate, &request.address, request.provider, &error).await,
     }
 }
 
@@ -2058,7 +2437,13 @@ async fn export_letter(State(gate): State<Gate>, headers: axum::http::HeaderMap,
     if !known(&gate, &headers).await { return StatusCode::UNAUTHORIZED.into_response(); }
     let Some(setup) = gate.setup.as_ref() else { return StatusCode::NOT_FOUND.into_response(); };
     let Ok(mail) = setup.mailbox().await else { return StatusCode::NOT_FOUND.into_response(); };
-    let Some(text) = mail.body_of(&form.hesap, &form.klasor, form.mektup).await.ok().flatten() else { return StatusCode::NOT_FOUND.into_response(); };
+    let text = if let Some(validity) = form.gecerlilik {
+        mail.open_letter_at(&form.hesap, &form.klasor, form.mektup, Some(validity)).await.ok().flatten()
+            .map(|letter| letter.body).filter(|body| !body.is_empty())
+    } else {
+        mail.body_of(&form.hesap, &form.klasor, form.mektup).await.ok().flatten()
+    };
+    let Some(text) = text else { return StatusCode::NOT_FOUND.into_response(); };
     let kind = if text.contains("Content-Type:") { "message/rfc822" } else { "text/html" };
     ([(axum::http::header::CONTENT_TYPE, kind.to_string()), (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}.html\"", form.mektup))], text).into_response()
 }
@@ -2391,7 +2776,7 @@ async fn page_part(gate: &Gate, query: &AccountQuery, part: PagePart) -> Result<
         PagePart::Letter => {
             let source = query.selected(&page, scope);
             let reading = render_reading(&page, source, query.mektup.is_some(), true, query.tekrar.is_some(), scope, options).await?;
-            Ok(axum::response::Html(format!("<article data-ileti-icerigi aria-label=\"İleti içeriği\">{reading}</article>")))
+            Ok(axum::response::Html(format!("<article aria-label=\"okuma\">{reading}</article>")))
         }
         PagePart::Folders => {
             let (folders, _) = render_folders(&page, scope).await?;
@@ -2513,8 +2898,11 @@ async fn accounts_page(gate: &Gate, notice: &str, filled: &Filled, query: &Accou
         _ => "",
     };
     let setup_help = filled.oauth
-        .filter(|provider| gate.setup.as_ref().is_some_and(|setup| setup.oauth.app(*provider).is_err()))
-        .map(|provider| format!(r#"<p>Tarayıcıdan bağlanmak için <a href="/ayar/saglayicilar?saglayici={}">{} OAuth kurulumunu açın</a>.</p>"#, provider.key(), provider.name()))
+        .filter(|provider| gate.oauth_app(*provider).is_err())
+        .map(|provider| {
+            let text = if gate.is_desktop() { "Masaüstü yetkilendirme durumunu gör" } else { "Posta sağlayıcısı ayarlarını aç" };
+            format!(r#"<p><a href="/ayar/saglayicilar?saglayici={}">{text}</a></p>"#, provider.key())
+        })
         .unwrap_or_default();
     let help = if password_help.is_empty() && setup_help.is_empty() { String::new() }
         else { format!(r#"<div id="hesap-yardim">{setup_help}{password_help}</div>"#) };
@@ -2530,6 +2918,7 @@ async fn accounts_page(gate: &Gate, notice: &str, filled: &Filled, query: &Accou
     let heading = if options.search.is_some() { "Arama sonuçları".to_owned() } else if scope.account.is_none() { ALL_INBOXES.to_owned() } else { scope.folder.to_owned() };
     let html = include_str!("hesap.html")
         .replace("{{hesaplar}}", &accounts)
+        .replace("{{oturumu-kapat}}", if gate.is_desktop() { "Oturumu kapat" } else { "Çıkış" })
         .replace("{{hesap-sirala-gizli}}", if page.rows.len() > 1 { "" } else { " hidden" })
         .replace("{{varsayilan-hesap}}", &escape_attr(&page.default_account))
         .replace("{{gonderim-adresleri}}", &sender_options)
@@ -2648,7 +3037,11 @@ async fn letter_text(
     let draft_action = if validity > 0 && drafts.ok().flatten().as_deref() == Some(path.as_str()) {
         "<button class=\"dugme taslak-duzenle\" type=\"button\" data-taslagi-ac>Taslağı düzenle</button>"
     } else { "" };
-    let heading = format!("<header class=\"konu\"><h1 tabindex=\"-1\">{}</h1><dl class=\"mektup-meta\">{details}</dl>{attachments}{draft_action}</header>", escape(title));
+    let export = if text.as_deref().is_some_and(|body| !crate::engine::body_can_retry(body)) {
+        let address = format!("/disa?hesap={}&klasor={}&mektup={uid}&gecerlilik={validity}", query_value(chosen), query_value(&path));
+        format!("<a class=\"dugme\" href=\"{}\" download=\"{uid}.html\">Dışa aktar</a>", escape_attr(&address))
+    } else { String::new() };
+    let heading = format!("<header class=\"konu\"><h1 tabindex=\"-1\">{}</h1><dl class=\"mektup-meta\">{details}</dl>{attachments}{draft_action}{export}</header>", escape(title));
     let seen = if letter.flags.split(',').any(|flag| flag == "seen") { "1" } else { "0" };
     let starred = if letter.flags.split(',').any(|flag| flag == "flagged") { "1" } else { "0" };
     let controls = format!(
@@ -2851,7 +3244,6 @@ fn router(gate: Gate) -> Router {
         .route("/hesap", post(add_account))
         .route("/hesap-sirala", post(save_sidebar_order))
         .route("/oauth/baslat", post(oauth_start))
-        .route("/oauth/donus", get(oauth_return).post(oauth_finish))
 .route("/hesap-sil", post(drop_account))
         .route("/mektup-sil", post(drop_letter))
         .route("/klasoru-cope-tasi", post(trash_folder_letters))
@@ -2880,7 +3272,35 @@ fn router(gate: Gate) -> Router {
         .route("/ayar/klasorler", get(folder_settings_page))
         .route("/ayar/gonderim-adresleri", get(sender_settings_page).post(save_sender_settings))
         .route("/liste", get(list));
+    let app = if gate.setup.is_none() { app.route("/isaret", get(socket)) } else { app };
+    let app = if gate.is_desktop() { app } else { app.route("/oauth/donus", get(oauth_return).post(oauth_finish)) };
+    #[cfg(feature = "masaustu")]
+    let app = if gate.is_desktop() { masaustu_oauth::routes(app) } else { app };
     app.with_state(gate)
+}
+
+fn gate() -> Gate {
+    GATE.get_or_init(|| {
+        let (marks, _) = broadcast::channel(32);
+        Gate {
+            marks,
+            setup: None,
+            config: None,
+            sessions: Arc::new(Mutex::new(VecDeque::new())),
+            fails: Arc::new(Mutex::new(HashMap::new())),
+            trusted_proxy: None,
+            account_writes: Arc::default(),
+            oauth_requests: Arc::default(),
+            #[cfg(feature = "masaustu")]
+            desktop_callback: None,
+        }
+    })
+    .clone()
+}
+
+#[derive(Deserialize)]
+struct SessionQuery {
+    oturum: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -3043,6 +3463,7 @@ struct ExportQuery {
     hesap: String,
     klasor: String,
     mektup: i64,
+    gecerlilik: Option<i64>,
 }
 
 #[derive(Deserialize)]

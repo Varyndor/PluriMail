@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -1119,6 +1117,48 @@ impl Box {
             .bind(account).bind(folder).bind(validity).bind(uid)
             .execute(&mut *tx).await.map_err(|_| "taşınamadı".to_string())?;
         tx.commit().await.map_err(|_| "taşınamadı".to_string())
+    }
+
+    pub async fn addresses(&self) -> Result<Vec<String>, String> {
+        let rows: Vec<(String,)> = sqlx::query_as("select address from account order by address")
+            .fetch_all(&self.pool).await.map_err(|_| "hesap okunamadı".to_string())?;
+        Ok(rows.into_iter().map(|row| row.0).collect())
+    }
+
+    pub async fn sweep_foreign(&self, kept: &[String]) -> Result<(), String> {
+        if kept.is_empty() { return Err("tutulan hesap yok".to_string()); }
+        let before = self.kept_count(kept).await?;
+        let mut tx = self.pool.begin().await.map_err(|_| "silme açılmadı".to_string())?;
+        for sql in [
+            "delete from message_text where account <> all($1)",
+            "delete from mail_row where account <> all($1)",
+            "delete from folder_mark where account <> all($1)",
+            "delete from outbound where account <> all($1)",
+            "delete from oauth_request where provider = 'test'",
+            "delete from oauth_account where provider = 'test'",
+        ] {
+            sqlx::query(sql).bind(kept).execute(&mut *tx).await.map_err(|_| "artık silinmedi".to_string())?;
+        }
+        let after = sqlx::query_scalar::<_, i64>("select count(*) from message_text where account = any($1)")
+            .bind(kept).fetch_one(&mut *tx).await.map_err(|_| "sayım olmadı".to_string())?;
+        if before != after {
+            tx.rollback().await.map_err(|_| "silme geri alınmadı".to_string())?;
+            return Err("tutulan satır değişti".to_string());
+        }
+        tx.commit().await.map_err(|_| "silme bitmedi".to_string())?;
+        Ok(())
+    }
+
+    async fn kept_count(&self, kept: &[String]) -> Result<i64, String> {
+        sqlx::query_scalar("select count(*) from message_text where account = any($1)")
+            .bind(kept).fetch_one(&self.pool).await.map_err(|_| "sayım olmadı".to_string())
+    }
+
+    pub async fn versions(&self) -> Result<i64, String> {
+        sqlx::query_scalar("select count(*) from schema_version where version = 0")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| "sürüm okunamadı".to_string())
     }
 
     pub async fn count(&self, account: &str, folder: &str, validity: i64) -> Result<i64, String> {

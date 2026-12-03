@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PluriMail posta izni</title>
+<style>
+  :root { color-scheme: light; font: 1rem system-ui, sans-serif; color: #22334c; background: #eef2f7; }
+  main { margin: min(12vh, 5rem) auto; max-width: 30rem; padding: 1.5rem; border: 1px solid #cdd6e1; border-radius: .8rem; background: white; overflow-wrap: anywhere; }
+  h1 { margin-top: 0; font-size: 1.3rem; }
+  .araclar { display: flex; align-items: baseline; flex-wrap: wrap; gap: .7rem; }
+  a, button { font: inherit; padding: .45rem .7rem; border: 1px solid #a5b2c2; border-radius: .35rem; background: white; color: #174578; }
+</style>
+<main>
+  <h1>{{saglayici}} posta izni</h1>
+  <p>{{adres}}</p>
+  <p id="durum" role="status">Sistem tarayıcısında izin verin ve bu pencereye dönün.</p>
+  <form id="izin-istegi" method="post" action="/oauth/masaustu-sonuc">
+    <input type="hidden" name="state" value="{{state}}">
+    <div class="araclar">
+      <a id="izin-adresi" href="{{izin_adresi}}" rel="noreferrer">İzin sayfasını aç</a>
+      <button type="submit" name="islem" value="iptal">Vazgeç</button>
+      <button type="submit" id="tamamla" name="islem" value="tamamla" hidden>Devam et</button>
+      <a id="postaya-don" href="/hesap-ekle" hidden>Hesap eklemeye dön</a>
+    </div>
+  </form>
+</main>
+<script>
+  const form = document.getElementById("izin-istegi");
+  const durum = document.getElementById("durum");
+  const izin = document.getElementById("izin-adresi");
+  const iptal = form.querySelector('[value="iptal"]');
+  let cikiliyor = false;
+  form.addEventListener("submit", () => { cikiliyor = true; });
+
+  async function sonucuBekle() {
+    let yanit;
+    try {
+      const body = new URLSearchParams({ state: form.elements.state.value, islem: "durum" });
+      yanit = await fetch(form.action, { method: "POST", body, cache: "no-store" });
+    } catch (_) {
+      durum.textContent = "Yerel bağlantı kurulamadı. İzin durumu tekrar denetleniyor.";
+      if (!cikiliyor) setTimeout(sonucuBekle, 1500);
+      return;
+    }
+    if (cikiliyor) return;
+    if (yanit.status === 204) {
+      setTimeout(sonucuBekle, 1000);
+    } else if (yanit.status === 200) {
+      durum.textContent = "İzin sonucu işleniyor.";
+      form.requestSubmit(document.getElementById("tamamla"));
+    } else {
+      durum.textContent = yanit.status === 401 ? "PluriMail oturumunun süresi doldu." : "Posta izni isteği artık geçerli değil.";
+      izin.hidden = true;
+      iptal.hidden = true;
+      document.getElementById("postaya-don").hidden = false;
+    }
+  }
+
+  const bridge = window.__TAURI_INTERNALS__;
+  if (bridge) bridge.invoke("masaustu_baglanti_ac", { adres: izin.href }).catch(() => {
+    if (!cikiliyor) durum.textContent = "Tarayıcı açılamadı. İzin sayfasını aç düğmesini kullanın.";
+  });
+  setTimeout(sonucuBekle, 1000);
+</script>
+</html>

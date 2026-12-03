@@ -1,4 +1,4 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+pub const VERSION: i64 = 11;
 
 pub async fn migrate(url: &str) -> Result<(), String> {
     let pool = crate::db::pool(url).await.map_err(|error| {
@@ -502,7 +502,8 @@ async fn migrate_folder_defaults(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>)
 }
 
 async fn migrate_sidebar_order(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), String> {
-    let migrated: bool = sqlx::query_scalar("select exists(select 1 from schema_version where version = 11)")
+    let migrated: bool = sqlx::query_scalar("select exists(select 1 from schema_version where version = $1)")
+        .bind(VERSION)
         .fetch_one(&mut **tx).await.map_err(|_| "Hesap sırası şema sürümü okunamadı.")?;
     if migrated { return Ok(()); }
 
@@ -511,9 +512,35 @@ async fn migrate_sidebar_order(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -
         "update account set sidebar_position = ordered.position
          from (select id, row_number() over (order by address) as position from account) ordered
          where account.id = ordered.id",
-        "insert into schema_version (version) values (11)",
     ] {
         sqlx::query(statement).execute(&mut **tx).await.map_err(|_| "Hesap sırası şeması kurulamadı.")?;
     }
+    sqlx::query("insert into schema_version (version) values ($1)")
+        .bind(VERSION).execute(&mut **tx).await.map_err(|_| "Hesap sırası şeması kurulamadı.")?;
     Ok(())
+}
+
+/// Yalnız test çağırır. Sürümü yazar, sonraki adım bozuktur.
+/// İşlem geri alınca o sürüm de geri gelir.
+pub async fn migrate_then_fail(url: &str) -> Result<(), String> {
+    let pool = crate::db::pool(url)
+        .await
+        .map_err(|_| "veritabanına bağlanılamadı".to_string())?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| "şema işlemi açılamadı".to_string())?;
+
+    sqlx::query("insert into schema_version (version) values (99)")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| "sürüm yazılamadı".to_string())?;
+    sqlx::query("bu bir sql değildir")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| "şema adımı başarısız".to_string())?;
+
+    tx.commit()
+        .await
+        .map_err(|_| "şema işlemi tamamlanamadı".to_string())
 }

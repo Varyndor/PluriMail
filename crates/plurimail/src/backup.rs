@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::fs;
 use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
@@ -18,12 +16,34 @@ pub(crate) async fn lock_files(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -
 }
 
 pub async fn database(setup: &Setup, root: &Path) -> Result<PathBuf, String> {
+    database_at(setup, root, None).await
+}
+
+#[cfg(feature = "masaustu")]
+pub async fn database_with_tools(setup: &Setup, root: &Path, bin: &Path) -> Result<PathBuf, String> {
+    if !bin.is_absolute() { return Err("PostgreSQL araç dizini mutlak bir yol olmalı.".into()); }
+    let profile = setup.root().parent().ok_or("Etkin profil dizini bulunamadı.")?;
+    let profile = fs::canonicalize(profile).map_err(|_| "Etkin profil dizini okunamadı.")?;
+    let root = fs::canonicalize(root).map_err(|_| "Seçilen yedek klasörü açılamadı.")?;
+    if root.starts_with(&profile) {
+        return Err("Etkin profilin dışında bir yedek klasörü seçin.".into());
+    }
+    #[cfg(windows)]
+    let (root, bin) = (dunce::simplified(&root), dunce::simplified(bin));
+    #[cfg(not(windows))]
+    let root = root.as_path();
+    database_at(setup, root, Some(bin)).await
+}
+
+async fn database_at(setup: &Setup, root: &Path, bin: Option<&Path>) -> Result<PathBuf, String> {
     let mut tx = setup.pool().await?.begin().await.map_err(|_| "yedek başlatılamadı".to_string())?;
     lock_files(&mut tx).await?;
     let queued: Vec<(String, String, String)> = sqlx::query_as("select id, path, status from outbound")
         .fetch_all(&mut *tx).await.map_err(|_| "yedek için kuyruk okunamadı".to_string())?;
     if setup.root().join("db.pass").is_file() { return Err("veritabanı kasası henüz tamamlanmadı".into()); }
-    let mut dump = database_command("pg_dump", setup.url())?;
+    let mut dump = database_command("pg_dump", setup.url(), bin)?;
+    #[cfg(all(windows, feature = "masaustu"))]
+    let desktop = bin.is_some();
     let source = setup.root().to_path_buf();
     let root = root.to_path_buf();
     let backup = tokio::task::spawn_blocking(move || -> Result<PathBuf, String> {
@@ -33,6 +53,14 @@ pub async fn database(setup: &Setup, root: &Path) -> Result<PathBuf, String> {
         let nonce = getrandom::u64().map_err(|_| "yedek adı üretilemedi".to_string())?;
         let name = format!("db-{time}-{nonce:016x}");
         let partial = root.join(format!(".{name}.partial"));
+        #[cfg(all(windows, feature = "masaustu"))]
+        if desktop {
+            crate::setup::private_windows_directory(&partial, false)
+                .map_err(|_| "Seçilen yerde kullanıcıya özel yedek dizini oluşturulamadı.")?;
+        } else {
+            private_dir(&partial)?;
+        }
+        #[cfg(not(all(windows, feature = "masaustu")))]
         private_dir(&partial)?;
         let result = (|| -> Result<PathBuf, String> {
             let path = partial.join("postgres.dump");
@@ -62,6 +90,22 @@ pub async fn database(setup: &Setup, root: &Path) -> Result<PathBuf, String> {
 }
 
 pub async fn restore_database(setup: &Setup, backup: &Path) -> Result<(), String> {
+    restore_at(setup, backup, None).await
+}
+
+#[cfg(feature = "masaustu")]
+pub async fn restore_database_with_tools(setup: &Setup, backup: &Path, bin: &Path) -> Result<(), String> {
+    if !bin.is_absolute() { return Err("PostgreSQL araç dizini mutlak bir yol olmalı.".into()); }
+    for path in ["tam", "key", "postgres.dump", "outbox", "db.vault", "oauth.toml", "mail"] {
+        let path = backup.join(path);
+        if path.exists() || path.symlink_metadata().is_ok() { check_backup_entry(&path)?; }
+    }
+    #[cfg(windows)]
+    let (backup, bin) = (dunce::simplified(backup), dunce::simplified(bin));
+    restore_at(setup, backup, Some(bin)).await
+}
+
+async fn restore_at(setup: &Setup, backup: &Path, bin: Option<&Path>) -> Result<(), String> {
     if fs::read_to_string(backup.join("tam")).as_deref().ok() != Some("PluriMail 1\n") {
         return Err("tamamlanmış PluriMail yedeği yok".into());
     }
@@ -76,8 +120,13 @@ pub async fn restore_database(setup: &Setup, backup: &Path) -> Result<(), String
     let root = std::path::absolute(setup.root()).map_err(|_| "hedef veri dizini geçersiz")?;
     let existed = empty_data_dir(&root)?;
     let spool = format!("{}/", setup.root().join("outbox").to_string_lossy().replace('\\', "/"));
-    let mut restore = database_command("pg_restore", setup.url())?;
-    let mut psql = database_command("psql", setup.url())?;
+    let desktop = bin.is_some();
+    let mut restore = database_command("pg_restore", setup.url(), bin)?;
+    let database = setup.url().parse::<sqlx::postgres::PgConnectOptions>()
+        .map_err(|_| "Yedek veritabanı adresi okunamadı.")?;
+    let database = database.get_database().unwrap_or(database.get_username()).to_string();
+    let mut psql = (!desktop).then(|| database_command("psql", setup.url(), None)).transpose()?;
+    let spool_for_script = spool.clone();
     let backup = backup.to_path_buf();
     let destination = root.clone();
     let (stage, result) = tokio::task::spawn_blocking(move || -> Result<_, String> {
@@ -89,17 +138,14 @@ pub async fn restore_database(setup: &Setup, backup: &Path) -> Result<(), String
         private_dir(&data)?;
         copy_file(&backup.join("key"), &data.join("key"))?;
         copy_optional_settings(&backup, &data)?;
-        copy_tree(&backup.join("outbox"), &data.join("outbox"))?;
-        if backup.join("mail").is_dir() { copy_tree(&backup.join("mail"), &data.join("mail"))?; }
+        copy_tree_at(&backup.join("outbox"), &data.join("outbox"), desktop)?;
+        if backup.join("mail").is_dir() { copy_tree_at(&backup.join("mail"), &data.join("mail"), desktop)?; }
 
-        // Prepare the complete SQL stream before psql can commit any of it.
-        let mut script = tempfile::tempfile_in(stage.path()).map_err(|_| "geçici şema dosyası açılamadı")?;
-        let output = script.try_clone().map_err(|_| "geçici şema dosyası açılamadı")?;
-        run_database(restore.args(["--no-owner", "--no-privileges", "--file=-"])
-            .arg(backup.join("postgres.dump")).stdout(Stdio::from(output)))?;
-        script.seek(std::io::SeekFrom::End(0)).and_then(|_| {
-            writeln!(script, "\nupdate :\"plurimail_schema\".outbound set path = :'plurimail_outbox' || id;")
-        }).and_then(|_| script.rewind()).map_err(|_| "kuyruk yolu geri dönüşe eklenemedi")?;
+        let dump = backup.join("postgres.dump");
+        restore.args(["--no-owner", "--no-privileges"]);
+        if let Some(psql) = &mut psql {
+            prepare_restore_script(&mut restore, psql, &dump, stage.path(), &schema, &spool_for_script)?;
+        }
 
         if empty_data_dir(&destination)? {
             fs::remove_dir(&destination).map_err(|_| "boş hedef dizin hazırlanamadı")?;
@@ -108,9 +154,12 @@ pub async fn restore_database(setup: &Setup, backup: &Path) -> Result<(), String
             if existed { let _ = private_dir(&destination); }
             return Err("geri dönüş dosyaları hedefe alınamadı".into());
         }
-        let result = run_database(psql.args(["--no-psqlrc", "--single-transaction", "--set=ON_ERROR_STOP=1", "--file=-"])
-            .arg(format!("--set=plurimail_schema={schema}"))
-            .arg(format!("--set=plurimail_outbox={spool}")).stdin(Stdio::from(script)));
+        let result = match psql {
+            Some(mut psql) => run_database(&mut psql),
+            // Desktop imports straight into the isolated database, so dumps never go through psql's command interpreter.
+            None => run_database(restore.args(["--single-transaction", "--exit-on-error", "--dbname"])
+                .arg(database).arg(dump)),
+        };
         Ok((stage, result))
     }).await.map_err(|_| "geri dönüş tamamlanamadı".to_string())??;
 
@@ -123,7 +172,53 @@ pub async fn restore_database(setup: &Setup, backup: &Path) -> Result<(), String
         if existed { private_dir(&root)?; }
         return Err(error);
     }
+    if desktop {
+        sqlx::query("update public.outbound set path = $1 || id").bind(&spool)
+            .execute(&mut *guard).await.map_err(|_| "Geri yüklenen kuyruk yolları yazılamadı.")?;
+    }
     guard.commit().await.map_err(|_| "geri dönüş kilidi kapatılamadı".into())
+}
+
+fn prepare_restore_script(restore: &mut std::process::Command, psql: &mut std::process::Command,
+    dump: &Path, stage: &Path, schema: &str, spool: &str) -> Result<(), String> {
+    let mut script = tempfile::tempfile_in(stage).map_err(|_| "geçici şema dosyası açılamadı")?;
+    let output = script.try_clone().map_err(|_| "geçici şema dosyası açılamadı")?;
+    run_database(restore.arg("--file=-").arg(dump).stdout(Stdio::from(output)))?;
+    script.seek(std::io::SeekFrom::End(0)).and_then(|_| {
+        writeln!(script, "\nupdate :\"plurimail_schema\".outbound set path = convert_from(decode(:'plurimail_outbox_hex', 'hex'), 'UTF8') || id;")
+    }).and_then(|_| script.rewind()).map_err(|_| "kuyruk yolu geri dönüşe eklenemedi")?;
+    // ASCII avoids the Windows psql command-line code page changing UTF-8 paths.
+    let spool_hex: String = spool.bytes().map(|byte| format!("{byte:02x}")).collect();
+    psql.args(["--no-psqlrc", "--single-transaction", "--set=ON_ERROR_STOP=1", "--file=-"])
+        .arg(format!("--set=plurimail_schema={schema}"))
+        .arg(format!("--set=plurimail_outbox_hex={spool_hex}")).stdin(Stdio::from(script));
+    Ok(())
+}
+
+#[cfg(feature = "masaustu")]
+pub async fn validate_restored_data(setup: &Setup) -> Result<(), String> {
+    let pool = setup.pool().await?;
+    let queued: Vec<(String, String, String)> = sqlx::query_as("select id, path, status from outbound")
+        .fetch_all(pool).await.map_err(|_| "Geri yüklenen gönderim kuyruğu okunamadı.")?;
+    let outbox = setup.root().join("outbox");
+    for (id, path, status) in queued {
+        if !valid_queue_id(&id) || Path::new(&path) != outbox.join(&id) {
+            return Err("Geri yüklenen kuyruk yolu geçersiz.".into());
+        }
+        if !Path::new(&path).is_file() && !matches!(status.as_str(), "hazirlaniyor" | "hata") {
+            return Err("Yedekte bir gönderim kuyruğu dosyası eksik.".into());
+        }
+    }
+    let key = Setup::key(setup.root())?;
+    let vault = crate::vault::Vault::new(&key);
+    let secrets: Vec<String> = sqlx::query_scalar("select secret from account
+        union all select smtp_secret from account where smtp_secret is not null
+        union all select smtp_secret from sender_identity where smtp_secret is not null")
+        .fetch_all(pool).await.map_err(|_| "Geri yüklenen hesap kasası okunamadı.")?;
+    for secret in secrets {
+        vault.open(&secret).map_err(|_| "Yedekteki hesap sırrı kasa anahtarıyla açılamadı.")?;
+    }
+    setup.oauth.validate_saved_apps()
 }
 
 async fn empty_database(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<bool, String> {
@@ -184,13 +279,19 @@ fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|_| "yedek dosyası tamamlanamadı".into())
 }
 
-fn database_command(program: &str, database_url: &str) -> Result<std::process::Command, String> {
+fn database_command(program: &str, database_url: &str, bin: Option<&Path>) -> Result<std::process::Command, String> {
     let url = url::Url::parse(database_url).map_err(|_| "yedek veritabanı adresi okunamadı".to_string())?;
     let options: sqlx::postgres::PgConnectOptions = database_url.parse()
         .map_err(|_| "yedek veritabanı adresi okunamadı".to_string())?;
-    let tool = std::env::var_os("PLURIMAIL_PG_BIN").map(|dir| PathBuf::from(dir).join(format!("{program}{}", std::env::consts::EXE_SUFFIX)))
+    let tool = bin.map(Path::to_path_buf).or_else(|| std::env::var_os("PLURIMAIL_PG_BIN").map(PathBuf::from))
+        .map(|dir| dir.join(format!("{program}{}", std::env::consts::EXE_SUFFIX)))
         .unwrap_or_else(|| PathBuf::from(program));
     let mut command = std::process::Command::new(tool);
+    #[cfg(windows)]
+    if bin.is_some() {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     command.arg("--no-password").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     command.env("PGHOST", options.get_host()).env("PGPORT", options.get_port().to_string())
         .env("PGUSER", options.get_username()).env("PGDATABASE", options.get_database().unwrap_or(options.get_username()));
@@ -298,12 +399,31 @@ impl Backup {
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    copy_tree_at(from, to, false)
+}
+
+fn check_backup_entry(path: &Path) -> Result<(), String> {
+    let metadata = path.symlink_metadata().map_err(|_| "Yedek dosyası okunamadı.")?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err("Yedek harici bir dosya bağlantısı içeriyor.".into());
+        }
+    }
+    if metadata.is_file() || metadata.is_dir() { Ok(()) }
+    else { Err("Yedek geçersiz bir dosya türü içeriyor.".into()) }
+}
+
+fn copy_tree_at(from: &Path, to: &Path, check_entries: bool) -> Result<(), String> {
     fs::create_dir_all(to).map_err(|_| "mektup yazılamadı".to_string())?;
     for entry in fs::read_dir(from).map_err(|_| "mektup yazılamadı".to_string())? {
         let path = entry.map_err(|_| "mektup yazılamadı".to_string())?.path();
         let name = path.file_name().ok_or("ad yok")?;
+        if check_entries { check_backup_entry(&path)?; }
         if path.is_dir() {
-            copy_tree(&path, &to.join(name))?;
+            copy_tree_at(&path, &to.join(name), check_entries)?;
         } else {
             fs::copy(&path, to.join(name)).map_err(|_| "mektup yazılamadı".to_string())?;
         }

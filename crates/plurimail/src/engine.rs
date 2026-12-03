@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::future::Future;
 use std::time::Duration;
 

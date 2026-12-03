@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "masaustu-posta-islemleri"
+description = "Yerel posta penceresinde bağlantı ve dosya işlemleri."
+commands.allow = ["masaustu_baglanti_ac", "masaustu_indir"]

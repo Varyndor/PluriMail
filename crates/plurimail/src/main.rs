@@ -1,12 +1,30 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
+#![cfg_attr(all(feature = "masaustu", windows), windows_subsystem = "windows")]
 
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+#[cfg(feature = "masaustu")]
+mod masaustu;
+
+fn main() -> ExitCode {
+    #[cfg(feature = "masaustu")]
+    if env::args_os().len() == 1 {
+        let result = if root_user() { Err("Uygulama root ile çalışmaz.".into()) } else { masaustu::run() };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    servis()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn servis() -> ExitCode {
     let path = env::var_os("PLURIMAIL_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("plurimail.toml"));
@@ -61,44 +79,17 @@ async fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let runtime = std::time::Duration::from_secs(limits.connect_secs);
-    plurimail::config::set_running_limits(&path, limits);
-    plurimail::log::init();
     let setup = Arc::new(plurimail::setup::Setup::managed(
         &config.database_url,
         std::path::Path::new(&config.data_dir),
     ));
-    let database = tokio::time::timeout(runtime, setup.pool()).await;
-    let mut started = false;
-    if matches!(database, Ok(Ok(_))) {
-        if let Err(error) = validate_vault(&setup).await {
+    let _calisma = match plurimail::calisma::baslat(Arc::clone(&setup), &path, limits).await {
+        Ok(calisma) => calisma,
+        Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(1);
         }
-        if start_workers(&setup, runtime).await.is_ok() {
-            setup.workers_started();
-            started = true;
-        }
-    }
-    let background = Arc::clone(&setup);
-    tokio::spawn(async move {
-        if !started {
-            loop {
-                match start_workers(&background, runtime).await {
-                    Ok(()) => { background.workers_started(); break; }
-                    Err(error) => tracing::warn!("{error}"),
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            }
-        }
-        loop {
-            match plurimail::log::pulse_with(&background).await {
-                Ok(line) => tracing::info!("{line}"),
-                Err(error) => tracing::debug!("{error}"),
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-        }
-    });
+    };
 
     serve(&config, &path, setup).await
 }
@@ -109,49 +100,6 @@ fn root_user() -> bool {
     env::var("PLURIMAIL_UID").ok().as_deref() == Some("0")
 }
 
-async fn validate_vault(setup: &plurimail::setup::Setup) -> Result<(), String> {
-    let data = setup.root();
-    if data.join("db.pass").is_file() {
-        setup.take_db_pass(true).await.map_err(|_| "kasa doğrulanamadı".to_string())?;
-    } else if data.join("db.vault").is_file() {
-        setup.db_secret().await.map_err(|_| "kasa doğrulanamadı".to_string())?;
-    } else if !data.join("key").is_file() {
-        return Err("kasa yok".into());
-    }
-    Ok(())
-}
-
-async fn start_workers(setup: &Arc<plurimail::setup::Setup>, window: std::time::Duration) -> Result<(), String> {
-    let pool = setup.pool().await?.clone();
-    validate_vault(setup).await?;
-    let book = setup.book_with(pool.clone())?;
-    let boxes = book.mailboxes().await?;
-    let outbox = setup.root().join("outbox");
-    let queue = plurimail::outbound::Queue::from_pool(pool.clone(), &outbox)?;
-    queue.recover().await?;
-    tokio::spawn(queue.work(Arc::clone(setup)));
-    let search = plurimail::mailbox::Box::from_pool(pool);
-    tokio::spawn(async move {
-        loop {
-            let wait = match search.prepare_search().await {
-                Ok(0) => 60,
-                Ok(_) => 1,
-                Err(error) => { tracing::debug!("{error}"); 60 }
-            };
-            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        }
-    });
-    let delays = plurimail::schedule::startup_delays(boxes.len(), window, rand_delay);
-    for ((address, _, _, _), delay) in boxes.into_iter().zip(delays) {
-        let setup = Arc::clone(setup);
-        tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
-            plurimail::schedule::start_saved(&setup, &address).await;
-        });
-    }
-    Ok(())
-}
-
 async fn serve(config: &plurimail::config::Config, path: &std::path::Path, setup: Arc<plurimail::setup::Setup>) -> ExitCode {
     if let Err(error) = plurimail::http::listen_with(&config.listen, setup, path).await {
         eprintln!("{error}");
@@ -159,7 +107,6 @@ async fn serve(config: &plurimail::config::Config, path: &std::path::Path, setup
     }
     ExitCode::SUCCESS
 }
-
 async fn refresh(path: &std::path::Path) -> ExitCode {
     let config = match plurimail::config::load(path) {
         Ok(config) => config,
@@ -207,10 +154,4 @@ async fn refresh(path: &std::path::Path) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
-}
-
-fn rand_delay() -> u64 {
-    let mut bytes = [0u8; 8];
-    let _ = getrandom::fill(&mut bytes);
-    u64::from_le_bytes(bytes)
 }

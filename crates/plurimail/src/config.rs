@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -38,7 +36,9 @@ const LIMIT_KEYS: [&str; 7] = [
 static RUNNING_LIMITS: OnceLock<RwLock<(PathBuf, Limits)>> = OnceLock::new();
 
 pub fn set_running_limits(path: &Path, limits: Limits) {
-    RUNNING_LIMITS.get_or_init(|| RwLock::new((path.to_path_buf(), limits)));
+    let next = (path.to_path_buf(), limits);
+    let running = RUNNING_LIMITS.get_or_init(|| RwLock::new(next.clone()));
+    *running.write().expect("etkin ayarlar") = next;
 }
 
 pub(crate) fn running_limits() -> Option<Limits> {
@@ -55,6 +55,10 @@ pub fn limits(path: &Path) -> Result<Limits, String> {
     if let Some(state) = RUNNING_LIMITS.get().and_then(|running| running.read().ok()) && state.0 == path {
         return Ok(state.1.clone());
     }
+    read_limits(path)
+}
+
+pub fn read_limits(path: &Path) -> Result<Limits, String> {
     let text = fs::read_to_string(path).map_err(|_| "ayar dosyası okunamadı".to_string())?;
     let value: toml::Value = toml::from_str(&text).map_err(|_| "ayar dosyası okunamadı".to_string())?;
     let table = value.as_table().ok_or_else(|| "ayar dosyası okunamadı".to_string())?;

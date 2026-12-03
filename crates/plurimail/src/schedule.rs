@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -206,6 +204,17 @@ pub(crate) async fn stop_account(account: &str) {
         true
     });
     let _ = state.wait_for(|state| *state == WorkerState::Stopped).await;
+}
+
+pub(crate) fn stop_workers() {
+    let running = workers().lock().expect("hesap görevleri");
+    for worker in running.values() {
+        worker.state.send_if_modified(|state| {
+            if *state != WorkerState::Active { return false; }
+            *state = WorkerState::Stopping;
+            true
+        });
+    }
 }
 
 pub async fn start_saved(setup: &Setup, address: &str) {

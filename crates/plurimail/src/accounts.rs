@@ -1,5 +1,3 @@
-// Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::io::Write;
@@ -248,6 +246,17 @@ impl Provider {
         self != Self::Microsoft
     }
 
+    pub(crate) fn desktop_client_id(self) -> Result<&'static str, String> {
+        let id = match self {
+            Self::Microsoft => option_env!("PLURIMAIL_DESKTOP_MICROSOFT_CLIENT_ID"),
+            Self::Google => option_env!("PLURIMAIL_DESKTOP_GOOGLE_CLIENT_ID"),
+            Self::Yandex => return Err("Yandex masaüstü belirteç yenilemesi doğrulama bekliyor.".into()),
+        };
+        id.filter(|id| cfg!(feature = "masaustu") && !id.is_empty() && id.len() <= 1024
+            && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')))
+            .ok_or_else(|| format!("{} masaüstü uygulama kaydı bu pakette bulunmuyor.", self.name()))
+    }
+
     fn scopes(self, receive_only: bool) -> &'static str {
         match (self, receive_only) {
             (Self::Google, _) => "https://mail.google.com/",
@@ -264,6 +273,9 @@ pub(crate) struct OAuthApp {
     pub(crate) client_secret: Option<String>,
     pub(crate) redirect_uri: String,
 }
+
+// Keep the issuing desktop client in the same sealed value as its refresh token.
+const DESKTOP_REFRESH_PREFIX: &str = "\0masaustu\0";
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct StoredOAuthApp {
@@ -308,6 +320,10 @@ fn microsoft_oauth_endpoint(address: &str, action: &str) -> String {
 }
 
 impl OAuthApp {
+    pub(crate) fn desktop(provider: Provider, redirect_uri: String) -> Result<Self, String> {
+        Ok(Self { client_id: provider.desktop_client_id()?.into(), client_secret: None, redirect_uri })
+    }
+
     fn validate(&self, provider: Provider) -> Result<(), String> {
         let redirect = url::Url::parse(&self.redirect_uri).map_err(|_| "OAuth dönüş adresi geçersiz.")?;
         let loopback = matches!(redirect.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -408,6 +424,14 @@ pub(crate) struct OAuthRuntime {
 }
 
 impl OAuthRuntime {
+    #[cfg(feature = "masaustu")]
+    pub(crate) fn validate_saved_apps(&self) -> Result<(), String> {
+        for provider in self.registry()?.keys() {
+            self.app(Provider::read(provider)?)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn new(root: &Path) -> Self {
         Self { path: root.join("oauth.toml"), cache: std::sync::Mutex::default() }
     }
@@ -518,11 +542,19 @@ impl OAuthAccess {
         let sealed: String = sqlx::query_scalar("select secret from account where address = $1 and oauth_provider = $2 for update")
             .bind(&address).bind(provider.key())
             .fetch_one(&mut *tx).await.map_err(|_| "OAuth hesabı okunamadı.")?;
-        let refresh = vault.open(&sealed)?;
-        let app = runtime.app(provider)?;
-        let tokens = app.tokens(provider, &address, vec![("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
+        let credential = vault.open(&sealed)?;
+        let (app, refresh, desktop_client) = if let Some(stored) = credential.strip_prefix(DESKTOP_REFRESH_PREFIX) {
+            let (id, refresh) = stored.split_once('\0').ok_or(OAUTH_RECONNECT_REQUIRED)?;
+            let app = OAuthApp::desktop(provider, String::new()).map_err(|_| OAUTH_RECONNECT_REQUIRED)?;
+            if app.client_id != id || refresh.is_empty() { return Err(OAUTH_RECONNECT_REQUIRED.into()); }
+            (app, refresh, Some(id))
+        } else {
+            (runtime.app(provider)?, credential.as_str(), None)
+        };
+        let tokens = app.tokens(provider, &address, vec![("grant_type", "refresh_token"), ("refresh_token", refresh)]).await?;
         let sealed_refresh = if let Some(next) = tokens.refresh_token.as_deref().filter(|next| !next.is_empty() && *next != refresh) {
-            let next = vault.seal(next)?;
+            let next = refresh_credential(next, desktop_client);
+            let next = vault.seal(&next)?;
             sqlx::query("update account set secret = $2 where address = $1").bind(&address).bind(&next)
                 .execute(&mut *tx).await.map_err(|_| "OAuth yenileme belirteci kaydedilemedi.")?;
             next
@@ -532,6 +564,13 @@ impl OAuthAccess {
         let access = entry.access.clone();
         *cached = Some(entry);
         Ok(access)
+    }
+}
+
+fn refresh_credential<'a>(refresh: &'a str, desktop_client: Option<&str>) -> std::borrow::Cow<'a, str> {
+    match desktop_client {
+        Some(id) => format!("{DESKTOP_REFRESH_PREFIX}{id}\0{refresh}").into(),
+        None => refresh.into(),
     }
 }
 
@@ -679,7 +718,8 @@ impl AccountBook {
         self.save_connection(address, imap, smtp, existing, None, &imap.password).await.map(|_| ())
     }
 
-    pub(crate) async fn add_oauth(&self, address: &str, provider: Provider, tokens: OAuthTokens, receive_only: bool) -> Result<(), String> {
+    pub(crate) async fn add_oauth(&self, address: &str, provider: Provider, tokens: OAuthTokens, receive_only: bool,
+        desktop_client: Option<&str>) -> Result<(), String> {
         let refresh = tokens.refresh_token.as_deref().filter(|token| !token.is_empty())
             .ok_or("Sağlayıcı yenileme izni vermedi. Yeniden bağlanıp posta erişimine izin verin.")?;
         let profile = provider.profile(address);
@@ -689,7 +729,8 @@ impl AccountBook {
             security: Security::smtp(profile.smtp_port), user: address.into(), password: String::new(),
             oauth: Some(OAuthAccess::Initial(provider, tokens.access_token.clone())) });
         Self::check_logins(&imap, smtp.as_ref()).await?;
-        let sealed = self.save_connection(address, &imap, smtp.as_ref(), None, Some(provider), refresh).await?;
+        let credential = refresh_credential(refresh, desktop_client);
+        let sealed = self.save_connection(address, &imap, smtp.as_ref(), None, Some(provider), &credential).await?;
         if let Some(runtime) = &self.oauth && let Ok(slot) = runtime.slot(address) {
             *slot.lock().await = Some(tokens.cached(sealed));
         }
