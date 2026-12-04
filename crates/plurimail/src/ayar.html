@@ -271,6 +271,16 @@ function boyutKarsiliginiGoster() {
 boyut.addEventListener("input", boyutKarsiliginiGoster);
 boyutKarsiliginiGoster();
 
+async function donusAdresiniKopyala(alan, durum) {
+  try {
+    await navigator.clipboard.writeText(alan.value);
+    durum.textContent = "Dönüş adresi kopyalandı.";
+  } catch (_) {
+    alan.focus();
+    alan.select();
+  }
+}
+
 const donusOnerisi = document.getElementById("oauth-donus-oneri");
 if (donusOnerisi) {
   const donusAdresi = new URL("/oauth/donus", window.location.origin).href;
@@ -278,15 +288,13 @@ if (donusOnerisi) {
   for (const alan of document.querySelectorAll("[data-oauth-donus]")) {
     if (!alan.value) alan.value = donusAdresi;
   }
-  document.getElementById("oauth-donus-kopyala").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(donusAdresi);
-      document.getElementById("oauth-donus-notu").textContent = "Dönüş adresi kopyalandı.";
-    } catch (_) {
-      donusOnerisi.focus();
-      donusOnerisi.select();
-    }
-  });
+  document.getElementById("oauth-donus-kopyala").addEventListener("click", () =>
+    donusAdresiniKopyala(donusOnerisi, document.getElementById("oauth-donus-notu")));
+}
+
+for (const dugme of document.querySelectorAll("[data-oauth-masaustu-kopyala]")) {
+  dugme.addEventListener("click", () =>
+    donusAdresiniKopyala(dugme.form.elements.donus, dugme.form.querySelector("[data-oauth-kopya-durumu]")));
 }
 
 const ayarHesabi = document.querySelector("#klasor-hesap, #gonderim-hesap, #baglanti-hesap");

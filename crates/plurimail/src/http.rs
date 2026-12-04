@@ -32,7 +32,7 @@ struct Gate {
     account_writes: Arc<Mutex<()>>,
     oauth_requests: Arc<Mutex<HashMap<String, OAuthRequest>>>,
     #[cfg(feature = "masaustu")]
-    desktop_callback: Option<std::net::SocketAddr>,
+    desktop_callback: Option<masaustu_oauth::CallbackStatus>,
 }
 
 impl Gate {
@@ -44,11 +44,7 @@ impl Gate {
     }
 
     fn oauth_app(&self, provider: Provider) -> Result<OAuthApp, String> {
-        #[cfg(feature = "masaustu")]
-        if let Some(callback) = self.desktop_callback {
-            return OAuthApp::desktop(provider, format!("http://{callback}/oauth/donus"));
-        }
-        self.setup.as_ref().ok_or("Kurulum yok.")?.oauth.app(provider)
+        self.setup.as_ref().ok_or("Kurulum yok.")?.oauth.app_for(provider, self.is_desktop())
     }
 }
 
@@ -184,8 +180,12 @@ mod desktop {
         if let Some(token) = &session {
             gate.sessions.lock().await.push_back((token.clone(), Instant::now()));
         }
-        let receiver = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "Posta izni dönüş bağlantısı açılamadı.")?;
-        gate.desktop_callback = Some(receiver.local_addr().map_err(|_| "Posta izni dönüş adresi okunamadı.")?);
+        let receiver = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, crate::accounts::DESKTOP_OAUTH_PORT)).await;
+        gate.desktop_callback = Some(if receiver.is_ok() {
+            masaustu_oauth::CallbackStatus::Ready
+        } else {
+            masaustu_oauth::CallbackStatus::Unavailable
+        });
         let app = router(gate.clone()).layer(middleware::from_fn(
             move |request: axum::extract::Request, next: Next| {
                 let headers = request.headers();
@@ -210,12 +210,16 @@ mod desktop {
         let (stop, signal) = oneshot::channel();
         let callback_gate = gate.clone();
         let task = tokio::spawn(async move {
-            let (close_callback, callback_signal) = oneshot::channel();
-            let serve = axum::serve(listener, app).with_graceful_shutdown(async {
-                let _ = signal.await;
-                let _ = close_callback.send(());
-            });
-            let _ = tokio::join!(serve, masaustu_oauth::listen(receiver, callback_gate, callback_signal));
+            if let Ok(receiver) = receiver {
+                let (close_callback, callback_signal) = oneshot::channel();
+                let serve = axum::serve(listener, app).with_graceful_shutdown(async {
+                    let _ = signal.await;
+                    let _ = close_callback.send(());
+                });
+                let _ = tokio::join!(serve, masaustu_oauth::listen(receiver, callback_gate, callback_signal));
+            } else {
+                let _ = axum::serve(listener, app).with_graceful_shutdown(async { let _ = signal.await; }).await;
+            }
         });
         Ok(DesktopHttp { url, access, session, gate, stop: Some(stop), task })
     }
@@ -366,25 +370,23 @@ async fn provider_settings_page(
     State(gate): State<Gate>, headers: axum::http::HeaderMap, Query(query): Query<ProviderSettingsQuery>,
 ) -> Result<axum::response::Response, StatusCode> {
     if !known(&gate, &headers).await { return Err(StatusCode::UNAUTHORIZED); }
-    #[cfg(feature = "masaustu")]
-    if gate.is_desktop() { return Ok(masaustu_oauth::settings()); }
     let session = session_token(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let setup = gate.setup.as_ref().ok_or(StatusCode::NOT_FOUND)?;
     let notice = if query.sonuc.as_deref() == Some("kaydedildi") { "Sağlayıcı ayarı kaydedildi." } else { "" };
-    Ok(render_provider_settings(setup, session, query.saglayici.unwrap_or(Provider::Microsoft), notice, false))
+    Ok(render_provider_settings(setup, session, query.saglayici.unwrap_or(Provider::Microsoft), notice, false, gate.is_desktop()))
 }
 
 async fn save_provider_settings(
     State(gate): State<Gate>, headers: axum::http::HeaderMap, Form(form): Form<ProviderSettingsForm>,
 ) -> Result<axum::response::Response, StatusCode> {
     if !known(&gate, &headers).await { return Err(StatusCode::UNAUTHORIZED); }
-    if gate.is_desktop() { return Err(StatusCode::METHOD_NOT_ALLOWED); }
     let session = session_token(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     if form.dogrulama != provider_settings_proof(session) { return Err(StatusCode::FORBIDDEN); }
     let setup = gate.setup.as_ref().ok_or(StatusCode::NOT_FOUND)?;
     let _write = gate.account_writes.lock().await;
     if !known(&gate, &headers).await { return Err(StatusCode::UNAUTHORIZED); }
     let key = form.saglayici;
+    let desktop = gate.is_desktop();
     let result: Result<(), String> = async {
         let mut tx = setup.pool().await?.begin().await.map_err(|_| "OAuth ayarı kaydedilemedi.")?;
         crate::backup::protect_files(&mut tx).await?;
@@ -392,20 +394,26 @@ async fn save_provider_settings(
             client_id: form.istemci.trim().into(),
             client_secret: (!form.sir.trim().is_empty()).then(|| form.sir.trim().into()),
             redirect_uri: form.donus.trim().into(),
-        })?;
+        }, desktop)?;
         tx.commit().await.map_err(|_| "OAuth ayarı kaydedilemedi.".into())
     }.await;
     Ok(match result {
         Ok(()) => axum::response::Redirect::to(&format!("/ayar/saglayicilar?saglayici={}&sonuc=kaydedildi", key.key())).into_response(),
-        Err(error) => render_provider_settings(setup, session, key, &error, true),
+        Err(error) => render_provider_settings(setup, session, key, &error, true, desktop),
     })
 }
 
 fn render_provider_settings(
-    setup: &crate::setup::Setup, session: &str, selected: Provider, notice: &str, error: bool,
+    setup: &crate::setup::Setup, session: &str, selected: Provider, notice: &str, error: bool, desktop: bool,
 ) -> axum::response::Response {
     let proof = provider_settings_proof(session);
-    let mut content = r#"<section class="ayar-grubu" aria-labelledby="oauth-kurulum-baslik">
+    let mut content = if desktop {
+        r#"<section class="ayar-grubu" aria-labelledby="oauth-kurulum-baslik">
+        <h2 id="oauth-kurulum-baslik">Masaüstü posta yetkilendirmesi</h2>
+        <p>Sağlayıcı panelinde kendi uygulama kaydınıza aşağıdaki yerel dönüş adresini ekleyin. İstemci bilgilerini kaydedip posta hesabınızı bağlayın.</p>
+        </section>"#
+    } else {
+        r#"<section class="ayar-grubu" aria-labelledby="oauth-kurulum-baslik">
       <h2 id="oauth-kurulum-baslik">Tarayıcıdan posta erişimi</h2>
       <p>Sağlayıcının panelinde bu kurulum adına bir uygulama açın. Aşağıdaki dönüş adresini kaydedin ve istemci bilgilerini ilgili alana girin.</p>
       <div class="oauth-donus-alani">
@@ -414,16 +422,25 @@ fn render_provider_settings(
         <button id="oauth-donus-kopyala" class="dugme" type="button">Kopyala</button>
         <p id="oauth-donus-notu" role="status">Posta hesabı eklerken bu site adresini kullanın.</p>
       </div>
-    </section>"#.to_owned();
+    </section>"#
+    }.to_owned();
     for provider in Provider::ALL {
-        let app = setup.oauth.app(provider).ok();
+        let app = setup.oauth.app_for(provider, desktop).ok();
         let ready = app.is_some();
         let secret_saved = app.as_ref().is_some_and(|app| app.client_secret.is_some());
-        let steps = match provider {
-            Provider::Microsoft => "Windows Live, Hotmail ve Outlook.com için kişisel Microsoft hesaplarına izin veren bir Entra kaydı kullanın. Web platformuna dönüş adresini ekleyin ve istemci sırrının Değer alanını kopyalayın.",
-            Provider::Google => "Google Auth Platform’da Web application istemcisi açın. Deneme modunda posta hesabını Audience → Test users listesine ekleyin. Posta erişim kapsamı https://mail.google.com/.",
-            Provider::Yandex => "Yandex OAuth’ta For user authorization ve Web services seçin. Posta erişim kapsamları mail:imap_full ve mail:smtp. Yandex Mail ayarlarında IMAP ve OAuth belirteçlerine izin verin.",
+        let steps = match (provider, desktop) {
+            (Provider::Microsoft, true) => "Microsoft Entra’da kişisel hesapları destekleyen bir kayıt kullanın. Yerel dönüş adresini Mobile and desktop applications platformuna ekleyin.",
+            (Provider::Microsoft, false) => "Windows Live, Hotmail ve Outlook.com için kişisel Microsoft hesaplarına izin veren bir Entra kaydı kullanın. Web platformuna dönüş adresini ekleyin ve istemci sırrının Değer alanını kopyalayın.",
+            (Provider::Google, true) => "Google Auth Platform’da Desktop app kaydı kullanın veya Web application kaydınıza yerel dönüş adresini ekleyin. Deneme modunda posta hesabını test kullanıcılarına ekleyin. Posta kapsamı https://mail.google.com/.",
+            (Provider::Google, false) => "Google Auth Platform’da Web application istemcisi açın. Deneme modunda posta hesabını Audience → Test users listesine ekleyin. Posta erişim kapsamı https://mail.google.com/.",
+            (Provider::Yandex, _) => "Yandex OAuth’ta For user authorization ve Web services seçin. Posta erişim kapsamları mail:imap_full ve mail:smtp. Yandex Mail ayarlarında IMAP ve OAuth belirteçlerine izin verin.",
         };
+        let redirect = if desktop { provider.desktop_redirect() } else { app.as_ref().map_or(String::new(), |app| app.redirect_uri.clone()) };
+        let needs_secret = if desktop { provider == Provider::Yandex } else { provider.secret_required() };
+        let secret_note = if secret_saved { "Aynı istemci kimliğiyle boş bırakırsanız kayıtlı sır kullanılır." }
+            else if needs_secret { "Sağlayıcı panelinde gösterilen istemci sırrını girin." }
+            else if desktop && provider == Provider::Google { "Sağlayıcının verdiği istemci sırrını girin. Web application kaydı için gerekir." }
+            else { "Web uygulaması için gerekir. Yerel genel istemci kaydında boş bırakılır." };
         content.push_str(&format!(r#"<details class="ayar-grubu oauth-saglayici"{open}>
           <summary>{name} <span class="oauth-durum" data-hazir="{ready}">{state}</span></summary>
           <p>{steps} <a href="{registration}" target="_blank" rel="noopener noreferrer">Uygulama kaydını aç</a></p>
@@ -433,18 +450,18 @@ fn render_provider_settings(
             <label>İstemci kimliği<input name="istemci" value="{client_id}" autocomplete="off" maxlength="1024" required></label>
             <label>İstemci sırrı<input name="sir" type="password" maxlength="4096" autocomplete="new-password"{secret_required}></label>
             <p>{secret_note}</p>
-            <label>Dönüş adresi<input name="donus" data-oauth-donus type="url" value="{redirect}" maxlength="2048" required></label>
+            <label>Dönüş adresi<input name="donus"{redirect_attr} type="url" value="{redirect}" maxlength="2048" required></label>
+            {copy}
             <button class="dugme birincil" type="submit">Kaydet</button>
           </form>
         </details>"#,
             open = if provider == selected { " open" } else { "" }, name = provider.name(), key = provider.key(),
             state = if ready { "Hazır" } else { "Kurulum gerekli" }, registration = provider.registration(),
             client_id = escape_attr(app.as_ref().map_or("", |app| &app.client_id)),
-            redirect = escape_attr(app.as_ref().map_or("", |app| &app.redirect_uri)),
-            secret_required = if provider.secret_required() && !secret_saved { " required" } else { "" },
-            secret_note = if secret_saved { "Aynı istemci kimliğiyle boş bırakırsanız kayıtlı sır kullanılır." }
-                else if provider.secret_required() { "Sağlayıcı panelinde gösterilen istemci sırrını girin." }
-                else { "Microsoft Web uygulaması için gerekir. Yerel genel istemci kaydında boş bırakılır." },
+            redirect = escape_attr(&redirect),
+            redirect_attr = if desktop { " readonly" } else { " data-oauth-donus" },
+            copy = if desktop { r#"<button class="dugme" type="button" data-oauth-masaustu-kopyala>Kopyala</button><p data-oauth-kopya-durumu role="status"></p>"# } else { "" },
+            secret_required = if needs_secret && !secret_saved { " required" } else { "" },
         ));
     }
     content.push_str("<p class=\"oauth-ayar-notu\">İstemci kimliği değişirse o sağlayıcıya bağlı posta hesaplarından yeniden izin alınır.</p>");
@@ -1622,6 +1639,10 @@ async fn oauth_start(State(gate): State<Gate>, headers: axum::http::HeaderMap, F
 
 async fn begin_oauth(gate: &Gate, session: &str, address: &str, provider: Provider, receive_only: bool) -> Result<axum::response::Response, String> {
     let app = gate.oauth_app(provider)?;
+    #[cfg(feature = "masaustu")]
+    if matches!(gate.desktop_callback, Some(masaustu_oauth::CallbackStatus::Unavailable)) {
+        return Err(format!("Posta izni için {} numaralı yerel bağlantı noktası açılamadı. Nokta boşaldığında PluriMail’i yeniden açın.", crate::accounts::DESKTOP_OAUTH_PORT));
+    }
     let state = crate::accounts::oauth_nonce()?;
     let verifier = crate::accounts::oauth_nonce()?;
     let location = app.authorization(provider, address, &state, &verifier, receive_only);
@@ -1686,6 +1707,9 @@ async fn complete_oauth(gate: &Gate, request: OAuthRequest, form: OAuthReturn) -
         let setup = gate.setup.as_ref().ok_or("Kurulum yok.")?;
         let _write = gate.account_writes.lock().await;
         if !session_valid(gate, &request.session).await { return Err("PluriMail oturumunun süresi doldu.".into()); }
+        if gate.is_desktop() && gate.oauth_app(request.provider).ok().as_ref() != Some(&request.app) {
+            return Err("Posta sağlayıcısı ayarı değişti. Yeniden bağlanarak tekrar izin verin.".into());
+        }
         let book = setup.book().await?;
         let address = &request.address;
         let first = book.connection(address).await?.is_none();
@@ -2745,7 +2769,7 @@ async fn accounts_page(gate: &Gate, notice: &str, filled: &Filled, query: &Accou
     let setup_help = filled.oauth
         .filter(|provider| gate.oauth_app(*provider).is_err())
         .map(|provider| {
-            let text = if gate.is_desktop() { "Masaüstü yetkilendirme durumunu gör" } else { "Posta sağlayıcısı ayarlarını aç" };
+            let text = "Posta sağlayıcısı ayarlarını aç";
             format!(r#"<p><a href="/ayar/saglayicilar?saglayici={}">{text}</a></p>"#, provider.key())
         })
         .unwrap_or_default();

@@ -210,7 +210,11 @@ try {
         Invoke-Logged $cli ($argsBuild + @('--','--locked')) 'tauri-derleme.log'
     } finally { Pop-Location }
     $bundleFile = "PluriMail_$($version)_x64-setup.exe"
-    $file = if ($Gelistirme) { "PluriMail_$($version)_x64-gelistirme-setup.exe" } else { $bundleFile }
+    $file = if ($Gelistirme) {
+        "PluriMail_$($version)_x64-gelistirme-setup.exe"
+    } else {
+        "PluriMail_$($version)_windows-desktop_x64-setup.exe"
+    }
     $installer = Join-Path $run $file
     Copy-Item -LiteralPath "$target/$triple/$profile/bundle/nsis/$bundleFile" -Destination $installer
     $sha = (Get-FileHash -LiteralPath $installer).Hash

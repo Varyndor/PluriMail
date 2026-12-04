@@ -248,15 +248,13 @@ impl Provider {
         self != Self::Microsoft
     }
 
-    pub(crate) fn desktop_client_id(self) -> Result<&'static str, String> {
-        let id = match self {
-            Self::Microsoft => option_env!("PLURIMAIL_DESKTOP_MICROSOFT_CLIENT_ID"),
-            Self::Google => option_env!("PLURIMAIL_DESKTOP_GOOGLE_CLIENT_ID"),
-            Self::Yandex => return Err("Yandex masaüstü belirteç yenilemesi doğrulama bekliyor.".into()),
-        };
-        id.filter(|id| cfg!(feature = "masaustu") && !id.is_empty() && id.len() <= 1024
-            && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')))
-            .ok_or_else(|| format!("{} masaüstü uygulama kaydı bu pakette bulunmuyor.", self.name()))
+    pub(crate) fn desktop_authority(self) -> String {
+        let host = if self == Self::Microsoft { "localhost" } else { "127.0.0.1" };
+        format!("{host}:{DESKTOP_OAUTH_PORT}")
+    }
+
+    pub(crate) fn desktop_redirect(self) -> String {
+        format!("http://{}/oauth/donus", self.desktop_authority())
     }
 
     fn scopes(self, receive_only: bool) -> &'static str {
@@ -270,6 +268,7 @@ impl Provider {
     }
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct OAuthApp {
     pub(crate) client_id: String,
     pub(crate) client_secret: Option<String>,
@@ -278,6 +277,8 @@ pub(crate) struct OAuthApp {
 
 // Keep the issuing desktop client in the same sealed value as its refresh token.
 const DESKTOP_REFRESH_PREFIX: &str = "\0masaustu\0";
+pub(crate) const DESKTOP_OAUTH_FILE: &str = "oauth-masaustu.toml";
+pub(crate) const DESKTOP_OAUTH_PORT: u16 = 8788;
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct StoredOAuthApp {
@@ -322,18 +323,16 @@ fn microsoft_oauth_endpoint(address: &str, action: &str) -> String {
 }
 
 impl OAuthApp {
-    pub(crate) fn desktop(provider: Provider, redirect_uri: String) -> Result<Self, String> {
-        Ok(Self { client_id: provider.desktop_client_id()?.into(), client_secret: None, redirect_uri })
-    }
-
-    fn validate(&self, provider: Provider) -> Result<(), String> {
+    fn validate(&self, provider: Provider, desktop: bool) -> Result<(), String> {
         let redirect = url::Url::parse(&self.redirect_uri).map_err(|_| "OAuth dönüş adresi geçersiz.")?;
         let loopback = matches!(redirect.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         let secure = redirect.scheme() == "https" || redirect.scheme() == "http" && loopback;
+        let secret_required = if desktop { provider == Provider::Yandex } else { provider.secret_required() || !loopback };
         if self.client_id.trim().is_empty()
             || self.client_id.len() > 1024
-            || (provider.secret_required() || !loopback) && self.client_secret.as_deref().is_none_or(str::is_empty)
+            || secret_required && self.client_secret.as_deref().is_none_or(str::is_empty)
             || self.client_secret.as_deref().is_some_and(|secret| secret.len() > 4096)
+            || desktop && self.redirect_uri != provider.desktop_redirect()
             || self.redirect_uri.len() > 2048 || !secure || redirect.host().is_none()
             || !redirect.username().is_empty() || redirect.password().is_some()
             || redirect.path() != "/oauth/donus" || redirect.query().is_some() || redirect.fragment().is_some() {
@@ -428,8 +427,10 @@ pub(crate) struct OAuthRuntime {
 impl OAuthRuntime {
     #[cfg(feature = "masaustu")]
     pub(crate) fn validate_saved_apps(&self) -> Result<(), String> {
-        for provider in self.registry()?.keys() {
-            self.app(Provider::read(provider)?)?;
+        for desktop in [false, true] {
+            for provider in Self::registry(&self.settings_path(desktop))?.keys() {
+                self.app_for(Provider::read(provider)?, desktop)?;
+            }
         }
         Ok(())
     }
@@ -439,19 +440,36 @@ impl OAuthRuntime {
     }
 
     pub(crate) fn app(&self, provider: Provider) -> Result<OAuthApp, String> {
-        let stored = self.registry()?.remove(provider.key())
-            .ok_or_else(|| format!("{} ile bağlanmak için PluriMail OAuth uygulama kaydı gerekli.", provider.name()))?;
-        let client_secret = match stored.client_secret_vault {
-            Some(secret) => Some(self.vault()?.open(&secret).map_err(|_| "OAuth istemci sırrı kasadan okunamadı.")?),
-            None => stored.client_secret,
+        self.app_for(provider, false)
+    }
+
+    pub(crate) fn app_for(&self, provider: Provider, desktop: bool) -> Result<OAuthApp, String> {
+        let missing = || if desktop {
+            format!("{} ile bağlanmak için Ayarlar → Posta sağlayıcıları bölümünde uygulama kaydınızı girin.", provider.name())
+        } else {
+            format!("{} ile bağlanmak için PluriMail OAuth uygulama kaydı gerekli.", provider.name())
         };
+        let stored = Self::registry(&self.settings_path(desktop))?.remove(provider.key())
+            .ok_or_else(missing)?;
+        let client_secret = self.read_app_secret(&stored)?;
         let app = OAuthApp { client_id: stored.client_id, client_secret, redirect_uri: stored.redirect_uri };
-        app.validate(provider)?;
+        app.validate(provider, desktop)?;
         Ok(app)
     }
 
-    fn registry(&self) -> Result<BTreeMap<String, StoredOAuthApp>, String> {
-        match std::fs::read_to_string(&self.path) {
+    fn read_app_secret(&self, stored: &StoredOAuthApp) -> Result<Option<String>, String> {
+        match &stored.client_secret_vault {
+            Some(secret) => self.vault()?.open(secret).map(Some).map_err(|_| "OAuth istemci sırrı kasadan okunamadı.".into()),
+            None => Ok(stored.client_secret.clone()),
+        }
+    }
+
+    fn settings_path(&self, desktop: bool) -> PathBuf {
+        if desktop { self.path.with_file_name(DESKTOP_OAUTH_FILE) } else { self.path.clone() }
+    }
+
+    fn registry(path: &Path) -> Result<BTreeMap<String, StoredOAuthApp>, String> {
+        match std::fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).map_err(|_| "OAuth ayar dosyası okunamadı.".into()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
             Err(_) => Err("OAuth ayar dosyası okunamadı.".into()),
@@ -463,16 +481,14 @@ impl OAuthRuntime {
         Ok(Vault::new(&crate::setup::Setup::key(root)?))
     }
 
-    pub(crate) fn save_app(&self, provider: Provider, mut app: OAuthApp) -> Result<(), String> {
-        let mut apps = self.registry()?;
+    pub(crate) fn save_app(&self, provider: Provider, mut app: OAuthApp, desktop: bool) -> Result<(), String> {
+        let path = self.settings_path(desktop);
+        let mut apps = Self::registry(&path)?;
         let vault = self.vault()?;
         if app.client_secret.is_none() && let Some(saved) = apps.get(provider.key()) && saved.client_id == app.client_id {
-            app.client_secret = match &saved.client_secret_vault {
-                Some(secret) => Some(vault.open(secret).map_err(|_| "OAuth istemci sırrı kasadan okunamadı.")?),
-                None => saved.client_secret.clone(),
-            };
+            app.client_secret = self.read_app_secret(saved)?;
         }
-        app.validate(provider)?;
+        app.validate(provider, desktop)?;
         apps.insert(provider.key().into(), StoredOAuthApp {
             client_id: app.client_id, redirect_uri: app.redirect_uri, client_secret: None,
             client_secret_vault: app.client_secret.as_deref().map(|secret| vault.seal(secret)).transpose()?,
@@ -487,7 +503,7 @@ impl OAuthRuntime {
         let mut temporary = tempfile::NamedTempFile::new_in(root).map_err(|_| "Geçici OAuth dosyası açılamadı.")?;
         temporary.write_all(content.as_bytes()).and_then(|_| temporary.as_file().sync_all())
             .map_err(|_| "OAuth ayar dosyası yazılamadı.")?;
-        temporary.persist(&self.path).map_err(|_| "OAuth ayar dosyası değiştirilemedi.")?;
+        temporary.persist(&path).map_err(|_| "OAuth ayar dosyası değiştirilemedi.")?;
         Ok(())
     }
 
@@ -547,7 +563,7 @@ impl OAuthAccess {
         let credential = vault.open(&sealed)?;
         let (app, refresh, desktop_client) = if let Some(stored) = credential.strip_prefix(DESKTOP_REFRESH_PREFIX) {
             let (id, refresh) = stored.split_once('\0').ok_or(OAUTH_RECONNECT_REQUIRED)?;
-            let app = OAuthApp::desktop(provider, String::new()).map_err(|_| OAUTH_RECONNECT_REQUIRED)?;
+            let app = runtime.app_for(provider, true).map_err(|_| OAUTH_RECONNECT_REQUIRED)?;
             if app.client_id != id || refresh.is_empty() { return Err(OAUTH_RECONNECT_REQUIRED.into()); }
             (app, refresh, Some(id))
         } else {

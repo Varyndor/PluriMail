@@ -2,6 +2,105 @@
 set -euo pipefail
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+birlestir() (
+    if (( $# != 2 )); then
+        printf '%s\n' 'Kullanım: linux-paket.sh --birlestir UBUNTU_DEB DEBIAN_DEB' >&2
+        exit 2
+    fi
+    local ubuntu debian output run package version
+    ubuntu=$(realpath -e -- "$1")
+    debian=$(realpath -e -- "$2")
+    output=${PLURIMAIL_LINUX_BUILD_DIR:-"$repo/tmp/deneme/masaustu/linux-paket"}
+    mkdir -p -- "$output"
+    run=$(mktemp -d "$(realpath -- "$output")/linux-desktop.XXXXXXXX")
+
+    version=$(node - "$ubuntu" "$debian" <<'JS'
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const [ubuntu, debian] = process.argv.slice(2).map((file, index) => {
+  const build = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'paket.json'), 'utf8'));
+  const expectedBase = index === 0 ? 'Ubuntu 24.04' : 'Debian 13';
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  if (build.taban !== expectedBase || build.derleme !== 'release' ||
+      build.calisma_agaci_degisik !== false || build.kurucu_sha256 !== digest ||
+      !/^[a-f0-9]{40}$/.test(build.kaynak_commit)) {
+    throw new Error('Linux Desktop derleme bilgisi veya paket özeti geçersiz: ' + file);
+  }
+  return build;
+});
+for (const field of ['hedef', 'plurimail', 'kaynak_commit', 'cargo_lock_sha256', 'postgresql_surumu', 'postgresql_sha256']) {
+  if (ubuntu[field] !== debian[field]) throw new Error('Linux Desktop derlemeleri uyuşmuyor: ' + field);
+}
+process.stdout.write(ubuntu.plurimail);
+JS
+    )
+    for package in "$ubuntu" "$debian"; do
+        test "$(dpkg-deb -f "$package" Package)" = pluri-mail
+        test "$(dpkg-deb -f "$package" Architecture)" = amd64
+        test "$(dpkg-deb -f "$package" Version)" = "$version"
+    done
+    dpkg-deb -R "$ubuntu" "$run/paket"
+    dpkg-deb -x "$debian" "$run/debian"
+    local -a ubuntu_pg debian_pg
+    mapfile -t ubuntu_pg < <(find "$run/paket/usr/lib" -type d -name postgresql)
+    mapfile -t debian_pg < <(find "$run/debian/usr/lib" -type d -name postgresql)
+    test "${#ubuntu_pg[@]}" -eq 1
+    test "${#debian_pg[@]}" -eq 1
+
+    # Keep the ICU version used to initialize each distribution’s existing profiles.
+    local resources=${ubuntu_pg[0]} tool
+    mv -- "$resources" "$run/postgresql-ubuntu"
+    mkdir -p -- "$resources/bin"
+    mv -- "$run/postgresql-ubuntu" "$resources/ubuntu-24.04"
+    mv -- "${debian_pg[0]}" "$resources/debian-13"
+    cat >"$resources/bin/pg-launcher" <<'SH'
+#!/bin/sh
+set -eu
+. /etc/os-release
+case "${ID:-}:${VERSION_ID:-}" in
+    debian:13) platform=debian-13 ;;
+    *) platform=ubuntu-24.04 ;;
+esac
+exec "${0%/*}/../$platform/bin/${0##*/}" "$@"
+SH
+    chmod 755 -- "$resources/bin/pg-launcher"
+    for tool in initdb postgres pg_ctl pg_dump pg_restore psql; do
+        test -x "$resources/ubuntu-24.04/bin/$tool"
+        test -x "$resources/debian-13/bin/$tool"
+        ln -s -- pg-launcher "$resources/bin/$tool"
+    done
+
+    local control="$run/paket/DEBIAN/control"
+    grep -q '^Depends: libicu74, ' "$control"
+    sed -i 's/^Depends: libicu74, /Depends: libicu74 | libicu76, /' "$control"
+    (
+        cd -- "$run/paket"
+        find usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum >DEBIAN/md5sums
+    )
+    package="PluriMail_${version}_linux-desktop_amd64.deb"
+    dpkg-deb --build --root-owner-group "$run/paket" "$run/$package"
+    (
+        cd -- "$run"
+        sha256sum -- "$package" >"$package.sha256"
+        node - "$(dirname -- "$ubuntu")/paket.json" "$package.sha256" >paket.json <<'JS'
+const fs = require('node:fs');
+const [input, checksum] = process.argv.slice(2);
+const build = JSON.parse(fs.readFileSync(input, 'utf8'));
+build.postgresql_tabanlari = ['Ubuntu 24.04', 'Debian 13'];
+build.kurucu_sha256 = fs.readFileSync(checksum, 'utf8').split(' ')[0];
+console.log(JSON.stringify(build, null, 2));
+JS
+    )
+    printf '%s\n' "$run/$package"
+)
+
+if [[ ${1:-} == --birlestir ]]; then
+    shift
+    birlestir "$@"
+    exit
+fi
+
 profile=debug
 build_options=(--debug)
 case "${1:-}:$#" in
@@ -45,6 +144,11 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$output/target$suffix"}
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
 export CARGO_PROFILE_DEV_DEBUG=0
 jobs=$CARGO_BUILD_JOBS
+source_commit=${PLURIMAIL_SOURCE_COMMIT:-$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)}
+source_dirty=${PLURIMAIL_SOURCE_DIRTY:-}
+if [[ -z $source_dirty ]] && source_status=$(git -C "$repo" status --porcelain 2>/dev/null); then
+    if [[ -n $source_status ]]; then source_dirty=true; else source_dirty=false; fi
+fi
 
 archive="$output/girdiler/postgresql-$postgres_version.tar.bz2"
 mkdir -p -- "$output/girdiler"
@@ -174,11 +278,6 @@ check_libraries "$run/paket-icerigi/usr/bin/plurimail"
     cd -- "$run"
     sha256sum -- "${package##*/}" >"${package##*/}.sha256"
 )
-source_commit=${PLURIMAIL_SOURCE_COMMIT:-$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)}
-source_dirty=${PLURIMAIL_SOURCE_DIRTY:-}
-if [[ -z $source_dirty ]] && source_status=$(git -C "$repo" status --porcelain 2>/dev/null); then
-    if [[ -n $source_status ]]; then source_dirty=true; else source_dirty=false; fi
-fi
 lock_hash=$(sha256sum "$repo/Cargo.lock" | cut -d ' ' -f 1)
 package_hash=$(cut -d ' ' -f 1 "$package.sha256")
 node - "$platform" "$profile" "$build_version" "$source_commit" "$source_dirty" "$lock_hash" "$postgres_version" \

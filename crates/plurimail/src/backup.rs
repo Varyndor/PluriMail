@@ -98,7 +98,7 @@ pub async fn restore_database(setup: &Setup, backup: &Path) -> Result<(), String
 #[cfg(feature = "masaustu")]
 pub async fn restore_database_with_tools(setup: &Setup, backup: &Path, bin: &Path) -> Result<(), String> {
     if !bin.is_absolute() { return Err("PostgreSQL araç dizini mutlak bir yol olmalı.".into()); }
-    for path in ["tam", "key", "postgres.dump", "outbox", "db.vault", "oauth.toml", "mail"] {
+    for path in ["tam", "key", "postgres.dump", "outbox", "db.vault", "oauth.toml", crate::accounts::DESKTOP_OAUTH_FILE, "mail"] {
         let path = backup.join(path);
         if path.exists() || path.symlink_metadata().is_ok() { check_backup_entry(&path)?; }
     }
@@ -240,7 +240,7 @@ fn empty_data_dir(root: &Path) -> Result<bool, String> {
 }
 
 fn copy_optional_settings(from: &Path, to: &Path) -> Result<(), String> {
-    for name in ["db.vault", "oauth.toml"] {
+    for name in ["db.vault", "oauth.toml", crate::accounts::DESKTOP_OAUTH_FILE] {
         let path = from.join(name);
         match fs::metadata(&path) {
             Ok(_) => copy_file(&path, &to.join(name))?,

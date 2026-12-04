@@ -1,6 +1,6 @@
 use super::{
-    ExtraSettings, Gate, OAUTH_AGE, OAuthReturn, Provider, complete_oauth, escape, escape_attr,
-    oauth_account_notice, session_token, session_valid, settings_document,
+    Gate, OAUTH_AGE, OAuthReturn, Provider, complete_oauth, escape, escape_attr,
+    oauth_account_notice, session_token, session_valid,
 };
 use axum::Router;
 use axum::extract::{Form, Query, State};
@@ -15,6 +15,12 @@ const PRIVATE: [(&str, &str); 2] = [
     ("cache-control", "no-store"),
     ("referrer-policy", "no-referrer"),
 ];
+
+#[derive(Clone, Copy)]
+pub(super) enum CallbackStatus {
+    Ready,
+    Unavailable,
+}
 
 pub(super) async fn listen(listener: TcpListener, gate: Gate, stop: oneshot::Receiver<()>) {
     let app = Router::new()
@@ -47,14 +53,11 @@ async fn returned(
     if method != Method::GET {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let Some(address) = gate.desktop_callback else {
+    if !matches!(gate.desktop_callback, Some(CallbackStatus::Ready)) {
         return StatusCode::NOT_FOUND.into_response();
-    };
-    let host = address.to_string();
-    if !headers
-        .get(header::HOST)
-        .is_some_and(|value| value == host.as_str())
-    {
+    }
+    let host = headers.get(header::HOST).and_then(|value| value.to_str().ok());
+    if !Provider::ALL.into_iter().any(|provider| host == Some(provider.desktop_authority().as_str())) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let valid_answer = match (&form.code, &form.error) {
@@ -77,6 +80,7 @@ async fn returned(
     requests.retain(|_, request| request.started.elapsed() < OAUTH_AGE);
     if let Some(request) = requests.get_mut(&form.state)
         && request.returned.is_none()
+        && host == Some(request.provider.desktop_authority().as_str())
         && session_valid(&gate, &request.session).await
     {
         form.error = form.error.as_deref().map(|error| {
@@ -196,35 +200,4 @@ async fn result(
         .take()
         .expect("doğrulanmış posta izni dönüşü");
     complete_oauth(&gate, request, returned).await
-}
-
-pub(super) fn settings() -> Response {
-    let mut content = String::from(
-        r#"<section class="ayar-grubu" aria-labelledby="oauth-masaustu-baslik">
-        <h2 id="oauth-masaustu-baslik">Masaüstü posta yetkilendirmesi</h2>
-        <p>Hesap eklerken izin ekranı sistem tarayıcısında açılır.</p><ul>"#,
-    );
-    for provider in Provider::ALL {
-        let name = provider.name();
-        let status = if provider.desktop_client_id().is_ok() {
-            "Uygulama kaydı var"
-        } else if provider == Provider::Yandex {
-            "Belirteç yenilemesi doğrulanacak"
-        } else {
-            "Bu pakette uygulama kaydı yok"
-        };
-        content.push_str(&format!("<li><strong>{name}</strong> · {status}</li>"));
-    }
-    content.push_str("</ul></section>");
-    (
-        PRIVATE,
-        Html(settings_document(
-            None,
-            "",
-            false,
-            None,
-            Some(ExtraSettings::Providers(&content)),
-        )),
-    )
-        .into_response()
 }

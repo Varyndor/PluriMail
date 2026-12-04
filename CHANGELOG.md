@@ -1,5 +1,14 @@
 # Sürüm notları
 
+## v0.0.17
+
+Windows ve Linux masaüstünde Google, Microsoft ve Yandex için kendi OAuth uygulama kaydınızı **Ayarlar → Posta sağlayıcıları** ekranından girebilirsiniz.
+
+- **Hesap ekle** ve **Yeniden bağlan** işlemleri kaydettiğiniz sağlayıcı bilgilerini kullanır.
+- Sağlayıcıya girilecek dönüş adresi ayar ekranında gösterilir ve kopyalanabilir.
+- Masaüstü OAuth ayarları profil yedeğine eklenir. Yedekten gelen web izinleri kendi sağlayıcı kayıtlarını kullanmaya devam eder.
+- Debian 13 ve Ubuntu 24.04 LTS için tek **Linux Desktop (.deb)** paketi yayımlanır. **Windows Desktop (.exe)** ve Linux sunucu arşiviyle birlikte her paket için bir SHA-256 dosyası sağlanır.
+
 ## v0.0.16
 
 - Windows x64, Debian 13 amd64, Ubuntu 24.04 amd64 ve Linux x86_64 sunucu dağıtımlarının dosya adları ve sağlama toplamları belgelendi.

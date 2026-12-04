@@ -1,6 +1,6 @@
 # PluriMail
 
-`v0.0.16` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
+`v0.0.17` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
 
 PluriMail, mevcut posta hesaplarınızı tek gelen kutusunda toplayan ücretsiz ve açık kaynaklı bir posta istemcisidir. Windows veya Linux bilgisayarınıza kurabilir ya da kendi Linux sunucunuzda tarayıcıdan kullanabilirsiniz.
 
@@ -52,17 +52,35 @@ Liste, arama, filtreleme, sıralama ve sayfalama PostgreSQL’de yapılır; tara
 
 ## Masaüstü kurulumu
 
-[v0.0.16 sürüm sayfasından](https://github.com/Varyndor/PluriMail/releases/tag/v0.0.16) işletim sisteminize uygun paketi ve yanındaki `.sha256` dosyasını alın.
+[v0.0.17 sürüm sayfasından](https://github.com/Varyndor/PluriMail/releases/tag/v0.0.17) işletim sisteminize uygun paketi ve yanındaki `.sha256` dosyasını alın.
 
-| İşletim sistemi | Dosya ve kurulum |
-| --- | --- |
-| Windows x64 | `PluriMail_0.0.16_x64-setup.exe` dosyasını açın. Kurulumdan sonra Başlat menüsünden **PluriMail**’i çalıştırın. |
-| Debian 13 amd64 | `PluriMail_0.0.16_amd64-debian-13.deb` dosyasını paket yöneticinizle açın veya `sudo apt install ./PluriMail_0.0.16_amd64-debian-13.deb` komutunu çalıştırın. |
-| Ubuntu 24.04 amd64 | `PluriMail_0.0.16_amd64-ubuntu-24.04.deb` dosyasını paket yöneticinizle açın veya `sudo apt install ./PluriMail_0.0.16_amd64-ubuntu-24.04.deb` komutunu çalıştırın. |
+### Windows Desktop (.exe)
+
+Windows 10 22H2 ve Windows 11 (x64) için [Windows Desktop kurucusunu indirin](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_windows-desktop_x64-setup.exe) · [SHA-256](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_windows-desktop_x64-setup.exe.sha256). Kurulumdan sonra Başlat menüsünden **PluriMail**’i çalıştırın.
+
+### Linux Desktop (.deb)
+
+Debian 13 ve Ubuntu 24.04 LTS (amd64) için aynı paketi kullanın. [Linux Desktop paketini indirin](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_linux-desktop_amd64.deb) · [SHA-256](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_linux-desktop_amd64.deb.sha256)
+
+Paket yöneticinizle açın veya indirdiğiniz dizinde APT ile kurun.
+
+```bash
+sudo apt install ./PluriMail_0.0.17_linux-desktop_amd64.deb
+```
 
 Masaüstü paketi kendi PostgreSQL bileşenini içerir. İlk açılışta PluriMail parolanızı belirleyin ve **Hesap ekle** üzerinden posta hesabınızı bağlayın. Sağlayıcınızın izin verdiği posta veya uygulama parolasını kullanın. **Masaüstü → Arka planda çalış** açıksa pencereyi kapattığınızda eşitleme sürer. Aynı menüden masaüstü açılışında otomatik başlatmayı seçebilir veya **PluriMail’i kapat** ile uygulamadan çıkabilirsiniz.
 
 Güncellemeden önce **Dosya → Yedek al** üzerinden profilinizin yedeğini alın. Yeni paketi aynı işletim sistemi kullanıcısıyla kurun. Yedeğinizi geri yüklemek için **Dosya → Yedekten geri yükle** yolunu kullanın. Geri yüklenen farklı bir profil ilk girişte kendi parolasını ister.
+
+### Masaüstünde OAuth ile hesap bağlama
+
+Sağlayıcıda kendi uygulama kaydınızı açın. **Ayarlar → Posta sağlayıcıları** ekranındaki yerel dönüş adresini sağlayıcıya kopyalayın. İstemci kimliğini ve sağlayıcının istediği istemci sırrını PluriMail’e kaydedin.
+
+- **Google** için **Desktop app** kaydını ve `https://mail.google.com/` kapsamını kullanın. Uygulama **Testing** durumundaysa posta hesabını **Test users** listesine ekleyin. [Google masaüstü OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+- **Microsoft** için Entra’da dönüş adresini **Mobile and desktop applications** platformuna ekleyin. Kişisel Outlook hesabı bağlayacaksanız kişisel Microsoft hesaplarını destekleyen kayıt türünü seçin. [Microsoft dönüş adresleri](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+- **Yandex** için **For user authorization → Web services** kaydını kullanın ve istemci sırrını girin. Posta erişimi için `mail:imap_full`, gönderim için `mail:smtp` kapsamını ekleyin. [Yandex uygulama kaydı](https://yandex.com/dev/id/doc/en/register-auth)
+
+**Hesap ekle** veya **Ayarlar → Hesaplar → Yeniden bağlan** üzerinden sistem tarayıcısında posta iznini verin.
 
 ## Gerekenler
 
@@ -86,12 +104,12 @@ Paket adları ve PostgreSQL’i başlatma yöntemi dağıtımınıza göre deği
 
 ### Hazır Linux paketi kullanacaksanız
 
-[v0.0.16 sürüm sayfasından](https://github.com/Varyndor/PluriMail/releases/tag/v0.0.16) Linux x86_64 sunucu arşivini ve `.sha256` dosyasını aynı dizine alın. Özeti doğrulayıp paketi açın. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
+[Linux Server arşivini](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail-v0.0.17-linux-x86_64.tar.gz) ve [SHA-256 dosyasını](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail-v0.0.17-linux-x86_64.tar.gz.sha256) aynı dizine alın. Bu arşiv Linux x86_64 içindir. Özeti doğrulayıp paketi açın. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
 
 ```bash
-sha256sum --check PluriMail-v0.0.16-linux-x86_64.tar.gz.sha256
-tar -xzf PluriMail-v0.0.16-linux-x86_64.tar.gz
-cd PluriMail-v0.0.16-linux-x86_64
+sha256sum --check PluriMail-v0.0.17-linux-x86_64.tar.gz.sha256
+tar -xzf PluriMail-v0.0.17-linux-x86_64.tar.gz
+cd PluriMail-v0.0.17-linux-x86_64
 ```
 
 ```bash
@@ -113,11 +131,11 @@ node --version
 npm --version
 ```
 
-Aşağıdaki komutlar `v0.0.16` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
+Aşağıdaki komutlar `v0.0.17` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
 
 ```bash
 cd "$HOME"
-git clone --branch v0.0.16 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
+git clone --branch v0.0.17 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
 cd plurimail-kaynak
 (cd web && npm ci && npm run build)
 cargo +1.100.0 build --release --locked -p plurimail --bins --examples
@@ -315,7 +333,7 @@ Certbot paketiniz `certbot.timer` sağlıyorsa `sudo systemctl enable --now cert
 
 **Hesap ekle** ekranına tam e-posta adresinizi yazın ve **Sunucuları bul** düğmesine basın. Sağlayıcı uygulama parolası istiyorsa o parolayı kullanın. Otomatik bulunan ayarlar eksikse **Gelişmiş sunucu ayarları** bölümüne sağlayıcınızın IMAP ve SMTP bilgilerini girin. Yalnız okumak istediğiniz hesaplarda **Yalnızca posta al** seçeneğini kullanabilirsiniz. Sunucunuzun DNS’e, HTTPS’e ve sağlayıcının IMAP ile SMTP bağlantı noktalarına çıkabilmesi gerekir.
 
-### Google, Microsoft ve Yandex ile giriş
+### Sunucu sürümünde Google, Microsoft ve Yandex bağlantısı
 
 OAuth ile bağlanmak için sağlayıcıda bu kurulumunuza ait bir uygulama kaydı açın. **Ayarlar → Posta sağlayıcıları** ekranında görünen dönüş adresini sağlayıcıya aynen kaydedin. Örnekte bu adres `https://posta.ornek.com/oauth/donus`. İstemci kimliği ve sırrını aynı PluriMail ekranında kaydedin. Sonra **Hesap ekle** ekranından sağlayıcıyla bağlanıp posta hesabınıza izin verin.
 
@@ -343,7 +361,8 @@ Yönlendirilmiş postayı ilgili adresten yanıtlamak için **Ayarlar → Gönde
 | --- | --- |
 | Giriş parolası | Argon2id ile özetlenir. |
 | Posta parolaları ve OAuth sırları | Uygulama anahtarıyla AES-256-GCM kullanılarak şifrelenir. |
-| Oturum | 12 saat geçerlidir; kayıt süreç belleğinde tutulur. |
+| Sunucu oturumu | Süreç belleğinde tutulur ve 12 saat geçerlidir. |
+| Masaüstü oturumu | Aynı profil yeniden açıldığında devam eder. **Oturumu kapat** oturum kaydını kaldırır. |
 | Uzak görseller | İlk okumada kapalıdır; yalnızca açık ileti için yüklenir. |
 | Posta verisi | Bağlı hesaplar, klasörler, künyeler, gövdeler ve arama metni kurulumun PostgreSQL veritabanındadır. Mektup sağlayıcıda kalır. |
 | Yedek | PostgreSQL dökümü, anahtar, varsa kasa/OAuth ayarı ve kuyruk dosyaları birlikte saklanır. |
