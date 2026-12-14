@@ -12,7 +12,7 @@ use tokio::time::timeout;
 
 use crate::accounts::AccountBook;
 use crate::engine::{self, SelectedWriter};
-use crate::session::{self, Cause, ImapTransport, Login, Security};
+use crate::session::{self, Cause, ImapError, ImapTransport, Login, Security};
 use crate::setup::Setup;
 use crate::sync::{Book, Flag};
 
@@ -115,15 +115,15 @@ fn workers() -> &'static Mutex<HashMap<String, WorkerSignals>> {
 }
 
 #[derive(Default)]
-pub(crate) struct ImapIssues(Mutex<HashMap<String, String>>);
+pub(crate) struct ImapIssues(Mutex<HashMap<String, session::ImapIssue>>);
 
 impl ImapIssues {
-    pub(crate) fn get(&self, address: &str) -> Option<String> {
-        self.0.lock().expect("IMAP hata kayıtları").get(address).cloned()
+    pub(crate) fn get(&self, address: &str) -> Option<session::ImapIssue> {
+        self.0.lock().expect("IMAP hata kayıtları").get(address).copied()
     }
 
-    fn record(&self, address: &str, issue: &str) {
-        self.0.lock().expect("IMAP hata kayıtları").insert(address.to_owned(), issue.to_owned());
+    fn record(&self, address: &str, issue: session::ImapIssue) {
+        self.0.lock().expect("IMAP hata kayıtları").insert(address.to_owned(), issue);
     }
 
     pub(crate) fn clear(&self, address: &str) {
@@ -221,18 +221,18 @@ pub(crate) fn stop_workers() {
 
 pub async fn start_saved(setup: &Setup, address: &str) {
     let Ok(pool) = setup.pool().await else {
-        setup.imap_issues.record(address, "Yerel veritabanına ulaşılamadı.");
+        setup.imap_issues.record(address, session::ImapIssue::Database);
         return;
     };
     let Ok(book) = setup.book_with(pool.clone()) else {
-        setup.imap_issues.record(address, "Yerel parola kasası açılamadı.");
+        setup.imap_issues.record(address, session::ImapIssue::Vault);
         return;
     };
     let login = match book.imap_login(address).await {
         Ok(Some(login)) => login,
         Ok(None) => return,
         Err(_) => {
-            setup.imap_issues.record(address, "Kayıtlı IMAP bağlantı bilgileri okunamadı. Bağlantı ayarlarını kontrol edin.");
+            setup.imap_issues.record(address, session::ImapIssue::SavedSettings);
             let _ = book.mark(address, "hatali").await;
             return;
         }
@@ -287,7 +287,7 @@ async fn hold_login(pool: PgPool, root: &Path, address: String, login: Login, id
             _ = stop.wait_for(|state| *state != WorkerState::Active) => return,
             result = std::panic::AssertUnwindSafe(run).catch_unwind() => if result.is_ok() { return; },
         }
-        issues.record(&address, "IMAP hesabının eşitleme görevi kesildi.");
+        issues.record(&address, session::ImapIssue::SyncStopped);
         let _ = account.accounts.mark(&address, "hatali").await;
         tokio::select! {
             _ = stop.wait_for(|state| *state != WorkerState::Active) => return,
@@ -325,7 +325,7 @@ impl HeldAccount<'_> {
             }.await;
             match work {
                 Ok(()) => return,
-                Err(error) if session::imap_auth_rejected(&error) => {
+                Err(error) if error.auth_rejected() => {
                     self.issues.record(self.address, session::imap_issue(&error));
                     let _ = self.accounts.mark(self.address, "hatali").await;
                     return;
@@ -348,7 +348,7 @@ impl HeldAccount<'_> {
         mut session: async_imap::Session<S>,
         queue: &mut WorkQueue,
         attempt: &mut u32,
-    ) -> Result<(), String> {
+    ) -> Result<(), ImapError> {
         let capabilities = timeout(engine::wait(), session.capabilities()).await
             .map_err(|_| "IMAP özellikleri okunamadı".to_string())?.ok();
         let qresync = if capabilities.as_ref().is_some_and(|caps| caps.has_str("QRESYNC")) {
@@ -362,7 +362,7 @@ impl HeldAccount<'_> {
         match session::list_held(&mut session, special_use).await {
             Ok(folders) if !folders.is_empty() => self.accounts.save_inventory(self.address, &folders).await?,
             Ok(_) => tracing::debug!("IMAP klasör listesi boş döndü"),
-            Err(error) if error == "Sunucu klasörleri listelenemedi." => tracing::debug!("{error}"),
+            Err(error @ ImapError::ListRejected) => tracing::debug!("{error}"),
             Err(error) => return Err(error),
         }
         let mut selection = None;
@@ -540,7 +540,7 @@ impl HeldAccount<'_> {
                 let _ = reply.send(Err("künye yok".into()));
                 continue;
             };
-            if !letter.body.is_empty() && !engine::body_can_retry(&letter.body) {
+            if !letter.body.is_empty() && letter.body_state() == Some(crate::mailbox::BodyState::Content) {
                 let _ = reply.send(Ok(letter.body));
                 continue;
             }
@@ -570,7 +570,7 @@ impl HeldAccount<'_> {
         let selected = select_folder(session, selection, folder).await?;
         if !selected.is_some_and(|selected| selected.validity == validity) { return Ok(None); }
         let Some(body) = engine::body_selected(session, uid).await? else { return Ok(None) };
-        let written = self.store.body_with_parts(self.address, folder, validity, uid, &body.html, &body.parts).await?;
+        let written = self.store.body_with_parts(self.address, folder, validity, uid, &body.html, body.state, &body.parts).await?;
         Ok((written != 0).then_some(body.html))
     }
 
@@ -579,7 +579,7 @@ impl HeldAccount<'_> {
         session: &mut async_imap::Session<S>,
         selection: &mut Option<(String, Selection)>,
         batch_moves: bool,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ImapError> {
         let batch = self.writes.queued_writes(self.address).await?;
         let more = batch.len() == 32;
         if batch_moves && let Some((folder, validity, _, pending)) = batch.first()
@@ -636,9 +636,9 @@ impl HeldAccount<'_> {
                 let add = pending == "seen";
                 if !engine::store_seen_batch_on(&mut writer, &self.writes, self.address, &folder, validity, &uids, add).await? {
                     for uid in uids {
-                        match engine::store_flag_on(&mut writer, &self.writes, self.address, &folder, validity, uid, Flag::Seen, add).await {
+                        match engine::write_flag(&mut writer, &self.writes, self.address, &folder, validity, uid, Flag::Seen, add).await {
                             Ok(()) => {}
-                            Err(error) if error == "bayrak reddedildi" => {}
+                            Err(ImapError::FlagRejected) => {}
                             Err(error) => return Err(error),
                         }
                     }
@@ -647,21 +647,21 @@ impl HeldAccount<'_> {
             }
             let result = match target {
                 Some(target) => {
-                    // Taşımadan önce, henüz onaylanmamış yerel bayrakları kaynak UID'ye uygula.
+                    // Before moving, apply not-yet-confirmed local flags to the source UID.
                     if let Some((local, confirmed)) = self.store.moving_flags(self.address, &folder, validity, uid).await? {
                         for (name, flag) in [("seen", Flag::Seen), ("flagged", Flag::Flagged)] {
                             let add = local.split(',').any(|value| value == name);
                             if add == confirmed.split(',').any(|value| value == name) { continue; }
-                            match engine::store_flag_on(&mut writer, &self.writes, self.address, &folder, validity, uid, flag, add).await {
+                            match engine::write_flag(&mut writer, &self.writes, self.address, &folder, validity, uid, flag, add).await {
                                 Ok(()) => {}
-                                Err(error) if error == "bayrak reddedildi" => {}
+                                Err(ImapError::FlagRejected) => {}
                                 Err(error) => return Err(error),
                             }
                         }
                     }
                     engine::move_queued_on(&mut writer, &self.store, self.address, &folder, validity, uid, target).await
                 }
-                None if pending == "drop" => engine::remove_on(&mut writer, &self.store, self.address, &folder, validity, uid).await.map(|_| false),
+                None if pending == "drop" => engine::delete_selected(&mut writer, &self.store, self.address, &folder, validity, uid).await.map(|_| false),
                 None => {
                     for change in pending.split(',') {
                         let (flag, add) = match change {
@@ -671,9 +671,9 @@ impl HeldAccount<'_> {
                             "-flagged" => (Flag::Flagged, false),
                             _ => continue,
                         };
-                        match engine::store_flag_on(&mut writer, &self.writes, self.address, &folder, validity, uid, flag, add).await {
+                        match engine::write_flag(&mut writer, &self.writes, self.address, &folder, validity, uid, flag, add).await {
                             Ok(()) => {}
-                            Err(error) if error == "bayrak reddedildi" => {}
+                            Err(ImapError::FlagRejected) => {}
                             Err(error) => return Err(error),
                         }
                     }
@@ -687,7 +687,7 @@ impl HeldAccount<'_> {
                     }
                     report_move(true);
                 }
-                Err(error) if error == "taşıma reddedildi" || error == "silme reddedildi" => {
+                Err(ImapError::MoveRejected | ImapError::DeleteRejected) => {
                     if target.is_some() { tracing::warn!("Posta sunucusu UID MOVE komutunu reddetti"); }
                     self.writes.clear_queued(self.address, &folder, validity, uid, &pending).await?;
                     report_move(false);
@@ -725,10 +725,10 @@ impl HeldAccount<'_> {
                     let name = flag.as_str();
                     let add = local.split(',').any(|value| value == name);
                     if add == confirmed.split(',').any(|value| value == name) { continue; }
-                    match engine::store_flag_on(&mut writer, &self.writes, account, folder, validity, uid, flag, add).await {
+                    match engine::write_flag(&mut writer, &self.writes, account, folder, validity, uid, flag, add).await {
                         Ok(()) => {}
-                        Err(error) if error == "bayrak reddedildi" => {}
-                        Err(error) => return Err(error),
+                        Err(ImapError::FlagRejected) => {}
+                        Err(error) => return Err(error.into()),
                     }
                 }
             }
@@ -840,8 +840,8 @@ async fn turn(
     password: &str,
     idle_for: Duration,
 ) -> Work {
-    match crate::session::Session::new(address).inbox_count(host, port, user, password, false).await {
-        Err(text) if text.contains("giriş olmadı") => return Work::Auth,
+    match crate::session::Session::new(address).inbox_count_result(host, port, user, password, false).await {
+        Err(error) if error.auth_rejected() => return Work::Auth,
         Err(_) => return Work::Panic,
         Ok(_) => {}
     }
@@ -871,14 +871,14 @@ async fn turn(
             }
         }
     });
-    let watched = crate::session::Session::new(address).watch_idle(host, port, user, password, idle_for, 1).await;
+    let watched = crate::session::Session::new(address).watch_idle_result(host, port, user, password, idle_for, 1).await;
     let limit = if idle_for.is_zero() { Duration::from_secs(1) } else { idle_for };
     if tokio::time::timeout(limit, command).await.is_err() {
         return Work::Panic;
     }
     match watched {
         Ok(_) => Work::Idle,
-        Err(text) if text.contains("giriş olmadı") => Work::Auth,
+        Err(error) if error.auth_rejected() => Work::Auth,
         Err(_) => Work::Panic,
     }
 }

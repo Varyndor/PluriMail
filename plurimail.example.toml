@@ -1,20 +1,47 @@
-# PluriMail Konfigürasyon Şablonu
-# Kullanım: Bu dosyayı `plurimail.toml` olarak kopyalayın veya `PLURIMAIL_CONFIG` ortam değişkeniyle işaret edin.
+# PluriMail configuration template
+# PluriMail ayar şablonu
+# Copy to plurimail.toml or point PLURIMAIL_CONFIG to this file.
+# plurimail.toml olarak kopyalayın veya PLURIMAIL_CONFIG ile bu dosyayı seçin.
 
-# Uygulama veri dizini (yedekler, giden posta kuyruğu vb. burada tutulur)
+# Application data directory for backups, outgoing queue and other state.
+# Yedekler, giden posta kuyruğu ve diğer uygulama verileri için dizin.
 data_dir = "./veri"
 
-# Dinleme adresi. Güvenlik gereği yalnızca 127.0.0.1 (yerel) veya 172.18.0.1 (docker/köprü) kabul edilir.
+# Listen on 127.0.0.1 (loopback) or 172.18.0.1 (the supported bridge).
+# 127.0.0.1 (yerel) veya 172.18.0.1 (desteklenen köprü) üzerinde dinleyin.
 listen = "127.0.0.1:8787"
 
-# PostgreSQL bağlantı adresi
+# PostgreSQL connection URL. Replace parola with the PostgreSQL password.
+# PostgreSQL bağlantı adresi. parola yerine PostgreSQL parolasını yazın.
 database_url = "postgres://plurimail:parola@127.0.0.1:5432/plurimail"
 
-# Zorunlu süre ve sınır değerleri (7 değerin tamamı pozitif tam sayı olmalıdır):
-ek_siniri = 26214400      # Gövde ve eklerin toplam yükleme sınırı (bayt; 25 MB)
-dolum_hesap = 4           # Kaydedilir; ilk eşitlemeyi şu an sınırlamaz
-parca_genisligi = 50      # Kaydedilir; liste sayfası sabit 50 satırdır
-baglanma_suresi = 10      # Ağ bağlantısı ve IMAP komut bekleme süresi (saniye)
-komut_suresi = 1500       # Bir sonraki IDLE beklemesini belirler (saniye)
-gonderim_suresi = 30      # SMTP gönderim zaman aşımı (saniye)
-oauth_suresi = 30         # OAuth kod değişimi ve belirteç yenileme zaman aşımı (saniye)
+# All seven limits and timeouts are required positive integers.
+# Yedi sınır ve süre değerinin tümü zorunlu ve pozitif tam sayıdır.
+
+# Total upload limit for the message body and attachments in bytes (25 MiB).
+# İleti gövdesi ve eklerin toplam yükleme sınırı, bayt cinsinden (25 MiB).
+ek_siniri = 26214400
+
+# Stored in the configuration. Initial sync currently uses its own limits.
+# Ayarda saklanır. İlk eşitleme şu anda kendi sınırlarını kullanır.
+dolum_hesap = 4
+
+# Stored in the configuration. The mailbox page holds up to 50 messages.
+# Ayarda saklanır. Posta kutusu sayfası en çok 50 ileti gösterir.
+parca_genisligi = 50
+
+# Network connection and IMAP command timeout in seconds.
+# Ağ bağlantısı ve IMAP komut bekleme süresi, saniye cinsinden.
+baglanma_suresi = 10
+
+# Duration of the next IMAP IDLE wait in seconds.
+# Bir sonraki IMAP IDLE bekleme süresi, saniye cinsinden.
+komut_suresi = 1500
+
+# SMTP send timeout in seconds.
+# SMTP gönderim zaman aşımı, saniye cinsinden.
+gonderim_suresi = 30
+
+# OAuth code exchange and token refresh timeout in seconds.
+# OAuth kod değişimi ve belirteç yenileme zaman aşımı, saniye cinsinden.
+oauth_suresi = 30

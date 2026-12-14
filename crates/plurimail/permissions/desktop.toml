@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "desktop-mail-actions"
+description = "Link and file actions in the local mail window."
+commands.allow = ["desktop_open_link", "desktop_save_attachment"]

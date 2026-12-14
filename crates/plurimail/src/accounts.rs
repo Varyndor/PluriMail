@@ -16,9 +16,6 @@ use crate::vault::Vault;
 pub(crate) const OAUTH_RECONNECT_REQUIRED: &str =
     "OAuth izni geçersiz veya süresi dolmuş. Sağlayıcıyla yeniden bağlanın.";
 
-pub(crate) const TRASH_FOLDER_LABEL: &str = "Silinen Ögeler";
-pub(crate) const JUNK_FOLDER_LABEL: &str = "Gereksiz E-posta";
-
 pub(crate) const USABLE_MAPPINGS: &str = "from account a
     join local_folder lf on lf.account_id = a.id
     join folder_map fm on fm.account_id = a.id and fm.local_folder_id = lf.id and not fm.needs_review
@@ -254,7 +251,17 @@ impl Provider {
     }
 
     pub(crate) fn desktop_redirect(self) -> String {
-        format!("http://{}/oauth/donus", self.desktop_authority())
+        self.desktop_redirect_path("/oauth/callback")
+    }
+
+    fn desktop_redirect_path(self, path: &str) -> String {
+        format!("http://{}{path}", self.desktop_authority())
+    }
+
+    fn desktop_redirect_matches(self, redirect_uri: &str) -> bool {
+        ["/oauth/callback", "/oauth/donus"]
+            .into_iter()
+            .any(|path| redirect_uri == self.desktop_redirect_path(path))
     }
 
     fn scopes(self, receive_only: bool) -> &'static str {
@@ -332,10 +339,11 @@ impl OAuthApp {
             || self.client_id.len() > 1024
             || secret_required && self.client_secret.as_deref().is_none_or(str::is_empty)
             || self.client_secret.as_deref().is_some_and(|secret| secret.len() > 4096)
-            || desktop && self.redirect_uri != provider.desktop_redirect()
+            || desktop && !provider.desktop_redirect_matches(&self.redirect_uri)
             || self.redirect_uri.len() > 2048 || !secure || redirect.host().is_none()
             || !redirect.username().is_empty() || redirect.password().is_some()
-            || redirect.path() != "/oauth/donus" || redirect.query().is_some() || redirect.fragment().is_some() {
+            || !matches!(redirect.path(), "/oauth/callback" | "/oauth/donus")
+            || redirect.query().is_some() || redirect.fragment().is_some() {
             return Err(format!("{} OAuth uygulama ayarları geçersiz. İstemci bilgilerini ve dönüş adresini kontrol edin.", provider.name()));
         }
         Ok(())
@@ -370,10 +378,10 @@ impl OAuthApp {
     pub(crate) async fn exchange(&self, provider: Provider, address: &str, code: &str, verifier: &str) -> Result<OAuthTokens, String> {
         let mut fields = vec![("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier)];
         if provider != Provider::Yandex { fields.push(("redirect_uri", &self.redirect_uri)); }
-        self.tokens(provider, address, fields).await
+        self.tokens(provider, address, fields).await.map_err(String::from)
     }
 
-    async fn tokens(&self, provider: Provider, address: &str, mut fields: Vec<(&str, &str)>) -> Result<OAuthTokens, String> {
+    async fn tokens(&self, provider: Provider, address: &str, mut fields: Vec<(&str, &str)>) -> Result<OAuthTokens, OAuthError> {
         let endpoint = match provider {
             Provider::Microsoft => microsoft_oauth_endpoint(address, "token"),
             Provider::Google => "https://oauth2.googleapis.com/token".into(),
@@ -396,11 +404,11 @@ impl OAuthApp {
         if !status.is_success() {
             let error = serde_json::from_slice::<serde_json::Value>(&body).ok();
             return Err(match error.as_ref().and_then(|error| error["error"].as_str()) {
-                Some("invalid_grant") => OAUTH_RECONNECT_REQUIRED,
-                Some("invalid_client" | "unauthorized_client") => "Sağlayıcı PluriMail OAuth uygulama kaydını kabul etmedi.",
-                Some("invalid_scope") => "Sağlayıcı posta izinlerini kabul etmedi. Uygulama kaydındaki IMAP ve SMTP izinlerini kontrol edin.",
-                _ => "Sağlayıcı OAuth belirteci vermedi.",
-            }.into());
+                Some("invalid_grant") => OAuthError::ReconnectRequired,
+                Some("invalid_client" | "unauthorized_client") => "Sağlayıcı PluriMail OAuth uygulama kaydını kabul etmedi.".into(),
+                Some("invalid_scope") => "Sağlayıcı posta izinlerini kabul etmedi. Uygulama kaydındaki IMAP ve SMTP izinlerini kontrol edin.".into(),
+                _ => "Sağlayıcı OAuth belirteci vermedi.".into(),
+            });
         }
         let tokens: OAuthTokens = serde_json::from_slice(&body).map_err(|_| "OAuth belirteci okunamadı.")?;
         if !tokens.token_type.eq_ignore_ascii_case("bearer") || tokens.expires_in == 0
@@ -425,7 +433,7 @@ pub(crate) struct OAuthRuntime {
 }
 
 impl OAuthRuntime {
-    #[cfg(feature = "masaustu")]
+    #[cfg(feature = "desktop")]
     pub(crate) fn validate_saved_apps(&self) -> Result<(), String> {
         for desktop in [false, true] {
             for provider in Self::registry(&self.settings_path(desktop))?.keys() {
@@ -525,6 +533,29 @@ pub(crate) enum OAuthAccess {
     },
 }
 
+#[derive(Debug)]
+pub(crate) enum OAuthError {
+    ReconnectRequired,
+    Other(String),
+}
+
+impl From<String> for OAuthError {
+    fn from(text: String) -> Self { Self::Other(text) }
+}
+
+impl From<&str> for OAuthError {
+    fn from(text: &str) -> Self { Self::Other(text.into()) }
+}
+
+impl From<OAuthError> for String {
+    fn from(error: OAuthError) -> Self {
+        match error {
+            OAuthError::ReconnectRequired => OAUTH_RECONNECT_REQUIRED.into(),
+            OAuthError::Other(text) => text,
+        }
+    }
+}
+
 impl OAuthAccess {
     pub(crate) fn provider(&self) -> Provider {
         match self {
@@ -532,7 +563,7 @@ impl OAuthAccess {
         }
     }
 
-    pub(crate) async fn token(&self) -> Result<String, String> {
+    pub(crate) async fn token(&self) -> Result<String, OAuthError> {
         match self {
             Self::Initial(_, token) => Ok(token.clone()),
             Self::Saved { .. } => {
@@ -543,7 +574,7 @@ impl OAuthAccess {
         }
     }
 
-    async fn saved_token(self) -> Result<String, String> {
+    async fn saved_token(self) -> Result<String, OAuthError> {
         let (address, provider, pool, vault, runtime) = match self {
             Self::Initial(_, token) => return Ok(token),
             Self::Saved { address, provider, pool, vault, runtime } => (address, provider, pool, vault, runtime),
@@ -562,9 +593,9 @@ impl OAuthAccess {
             .fetch_one(&mut *tx).await.map_err(|_| "OAuth hesabı okunamadı.")?;
         let credential = vault.open(&sealed)?;
         let (app, refresh, desktop_client) = if let Some(stored) = credential.strip_prefix(DESKTOP_REFRESH_PREFIX) {
-            let (id, refresh) = stored.split_once('\0').ok_or(OAUTH_RECONNECT_REQUIRED)?;
-            let app = runtime.app_for(provider, true).map_err(|_| OAUTH_RECONNECT_REQUIRED)?;
-            if app.client_id != id || refresh.is_empty() { return Err(OAUTH_RECONNECT_REQUIRED.into()); }
+            let (id, refresh) = stored.split_once('\0').ok_or(OAuthError::ReconnectRequired)?;
+            let app = runtime.app_for(provider, true).map_err(|_| OAuthError::ReconnectRequired)?;
+            if app.client_id != id || refresh.is_empty() { return Err(OAuthError::ReconnectRequired); }
             (app, refresh, Some(id))
         } else {
             (runtime.app(provider)?, credential.as_str(), None)
@@ -608,13 +639,62 @@ pub(crate) struct SenderChoice {
     pub recipient_header: String,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub(crate) struct LocalFolder {
     pub id: i64,
     pub ad: String,
     pub sabit: bool,
     pub role: Option<String>,
     pub path: Option<String>,
+}
+
+/// A request could not be turned into a folder owned by the selected account.
+pub(crate) enum FolderSelectionError {
+    Database,
+    Missing,
+    Conflict,
+}
+
+/// Returns the system role represented by a retired local folder name.
+/// Names are historical record values, not display translations.
+fn historical_role(name: &str) -> Option<&'static str> {
+    match name {
+        "Gelen Kutusu" => Some("inbox"),
+        "Gönderilen" => Some("sent"),
+        "Taslaklar" => Some("drafts"),
+        "Çöp Kutusu" | "Silinen Ögeler" => Some("trash"),
+        "Gereksiz" | "Gereksiz E-posta" => Some("spam"),
+        "Arşiv" => Some("archive"),
+        _ => None,
+    }
+}
+
+pub(crate) struct FolderError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+    pub(crate) name: Option<String>,
+}
+
+impl FolderError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self { code, message: message.into(), name: None }
+    }
+
+    fn with_name(code: &'static str, message: String, name: &str) -> Self {
+        Self { code, message, name: Some(name.into()) }
+    }
+}
+
+impl From<String> for FolderError {
+    fn from(message: String) -> Self { Self::new("klasor_islemi_basarisiz", message) }
+}
+
+impl From<&str> for FolderError {
+    fn from(message: &str) -> Self { Self::new("klasor_islemi_basarisiz", message) }
+}
+
+impl From<FolderError> for String {
+    fn from(error: FolderError) -> Self { error.message }
 }
 
 #[derive(sqlx::FromRow)]
@@ -644,6 +724,13 @@ pub(crate) struct ConnectionSettings {
     pub smtp_separate_password: bool,
     pub smtp_enabled: bool,
     pub oauth_provider: Option<String>,
+}
+
+pub(crate) enum ConnectionError {
+    Imap(crate::session::ImapIssue),
+    Smtp,
+    RefreshPermission,
+    Store,
 }
 
 impl AccountBook {
@@ -703,33 +790,36 @@ impl AccountBook {
         self.save_logins(address, &imap, Some(&smtp), None).await
     }
 
-    pub(crate) async fn check_imap(imap: &Login) -> Result<(), String> {
-        let mut session = crate::session::connect_login(imap).await
-            .map_err(|error| format!("IMAP bağlantısı kurulamadı. {}", crate::session::imap_issue(&error)))?;
-        tokio::time::timeout(crate::engine::wait(), session.examine("INBOX")).await
-            .map_err(|_| "IMAP bağlantısı kurulamadı. Gelen Kutusu açılırken süre doldu.".to_string())?
-            .map_err(|_| "IMAP bağlantısı kurulamadı. Gelen Kutusu açılamadı.".to_string())?;
+    pub(crate) async fn check_imap(imap: &Login) -> Result<(), ConnectionError> {
+        use crate::session::ImapIssue;
+        let mut client = crate::session::connect_login(imap).await
+            .map_err(|error| ConnectionError::Imap(crate::session::imap_issue(&error)))?;
+        tokio::time::timeout(crate::engine::wait(), client.examine("INBOX")).await
+            .map_err(|_| ConnectionError::Imap(ImapIssue::InboxTimeout))?
+            .map_err(|_| ConnectionError::Imap(ImapIssue::InboxUnavailable))?;
         Ok(())
     }
 
-    async fn check_logins(imap: &Login, smtp: Option<&Login>) -> Result<(), String> {
+    async fn check_logins(imap: &Login, smtp: Option<&Login>) -> Result<(), ConnectionError> {
         let smtp_test = async {
-            if let Some(smtp) = smtp { crate::outbound::check_smtp(smtp).await?; }
-            Ok::<_, String>(())
+            if let Some(smtp) = smtp {
+                crate::outbound::check_smtp(smtp).await.map_err(|_| ConnectionError::Smtp)?;
+            }
+            Ok(())
         };
         let (incoming, outgoing) = tokio::join!(Self::check_imap(imap), smtp_test);
         incoming?;
-        outgoing.map_err(|error| format!("SMTP bağlantısı kurulamadı. {error}"))
+        outgoing
     }
 
-    pub(crate) async fn add_configured(&self, address: &str, imap: &Login, smtp: Option<&Login>) -> Result<(), String> {
+    pub(crate) async fn add_configured(&self, address: &str, imap: &Login, smtp: Option<&Login>) -> Result<(), ConnectionError> {
         Self::check_logins(imap, smtp).await?;
-        self.save_logins(address, imap, smtp, None).await
+        self.save_logins(address, imap, smtp, None).await.map_err(|_| ConnectionError::Store)
     }
 
-    pub(crate) async fn update_configured(&self, id: i64, address: &str, imap: &Login, smtp: Option<&Login>) -> Result<(), String> {
+    pub(crate) async fn update_configured(&self, id: i64, address: &str, imap: &Login, smtp: Option<&Login>) -> Result<(), ConnectionError> {
         Self::check_logins(imap, smtp).await?;
-        self.save_logins(address, imap, smtp, Some(id)).await
+        self.save_logins(address, imap, smtp, Some(id)).await.map_err(|_| ConnectionError::Store)
     }
 
     async fn save_logins(&self, address: &str, imap: &Login, smtp: Option<&Login>, existing: Option<i64>) -> Result<(), String> {
@@ -737,9 +827,9 @@ impl AccountBook {
     }
 
     pub(crate) async fn add_oauth(&self, address: &str, provider: Provider, tokens: OAuthTokens, receive_only: bool,
-        desktop_client: Option<&str>) -> Result<(), String> {
+        desktop_client: Option<&str>) -> Result<(), ConnectionError> {
         let refresh = tokens.refresh_token.as_deref().filter(|token| !token.is_empty())
-            .ok_or("Sağlayıcı yenileme izni vermedi. Yeniden bağlanıp posta erişimine izin verin.")?;
+            .ok_or(ConnectionError::RefreshPermission)?;
         let profile = provider.profile(address);
         let imap = Login { host: profile.imap.into(), port: 993, security: Security::Tls,
             user: address.into(), password: String::new(), oauth: Some(OAuthAccess::Initial(provider, tokens.access_token.clone())) };
@@ -748,7 +838,7 @@ impl AccountBook {
             oauth: Some(OAuthAccess::Initial(provider, tokens.access_token.clone())) });
         Self::check_logins(&imap, smtp.as_ref()).await?;
         let credential = refresh_credential(refresh, desktop_client);
-        let sealed = self.save_connection(address, &imap, smtp.as_ref(), None, Some(provider), &credential).await?;
+        let sealed = self.save_connection(address, &imap, smtp.as_ref(), None, Some(provider), &credential).await.map_err(|_| ConnectionError::Store)?;
         if let Some(runtime) = &self.oauth && let Ok(slot) = runtime.slot(address) {
             *slot.lock().await = Some(tokens.cached(sealed));
         }
@@ -804,10 +894,10 @@ impl AccountBook {
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| "hesap yazılamadı".to_string())?;
-        Self::seed_local(&mut tx, id).await?;
+        Self::seed_local(&mut tx, id).await.map_err(String::from)?;
         if smtp.is_some() {
-            sqlx::query("update outbound set status = 'kuyrukta', next_attempt_at = now()
-                         where account = $1 and status = 'izin_gerekli'")
+            sqlx::query("update outbound set status = 'queued', next_attempt_at = now()
+                         where account = $1 and status = 'consent_required'")
                 .bind(address).execute(&mut *tx).await.map_err(|_| "gönderim kuyruğu güncellenemedi")?;
         }
         tx.commit().await.map_err(|_| "hesap yazılamadı".to_string())?;
@@ -893,9 +983,19 @@ impl AccountBook {
         tx.commit().await.map_err(|_| "klasor yazilamadi".to_string())
     }
 
-    pub(crate) async fn refresh_folders(&self, address: &str) -> Result<Vec<RemoteFolder>, String> {
-        let login = self.imap_login(address).await?.ok_or("Hesap bulunamadı.")?;
-        let folders = crate::session::list_remote(&login).await?;
+    pub(crate) async fn refresh_folders(&self, address: &str) -> Result<Vec<RemoteFolder>, FolderError> {
+        use crate::session::ImapError;
+        let login = self.imap_login(address).await?.ok_or_else(|| FolderError::new("hesap_yok", "Hesap bulunamadı."))?;
+        let folders = crate::session::list_remote(&login).await.map_err(|error| {
+            let code = match &error {
+                ImapError::ListRejected => "imap_liste_reddedildi",
+                ImapError::ReconnectRequired => "consent_required",
+                error if error.auth_rejected() => "imap_oturumu_reddedildi",
+                _ => "klasor_listesi_alinamadi",
+            };
+            FolderError::new(code, String::from(error))
+        })?;
+        if folders.is_empty() { return Err(FolderError::new("klasor_listesi_bos", "Sunucu klasör listesi boş döndü.")); }
         self.save_inventory(address, &folders).await?;
         Ok(folders)
     }
@@ -947,7 +1047,7 @@ impl AccountBook {
                 returning local_folder_id
              ) select lf.role from bound join local_folder lf on lf.id = bound.local_folder_id",
         ).bind(id).fetch_all(&mut **tx).await.map_err(|_| "Standart klasörler bağlanamadı.")?;
-        if roles.iter().any(|role| role == "gonderilmis") { Self::resume_sent_copies(tx, address).await?; }
+        if roles.iter().any(|role| role == "sent") { Self::resume_sent_copies(tx, address).await.map_err(String::from)?; }
         Ok(!roles.is_empty())
     }
 
@@ -972,14 +1072,14 @@ impl AccountBook {
     }
 
     const DEFAULT_FOLDERS: [(&'static str, &'static str); 6] = [
-        ("Gelen Kutusu", "gelen"), ("Gönderilen", "gonderilmis"), ("Taslaklar", "taslak"),
-        (TRASH_FOLDER_LABEL, "cop"), (JUNK_FOLDER_LABEL, "gereksiz"), ("Arşiv", "arsiv"),
+        ("Inbox", "inbox"), ("Sent", "sent"), ("Drafts", "drafts"),
+        ("Trash", "trash"), ("Spam", "spam"), ("Archive", "archive"),
     ];
 
     pub async fn seed_local_folders(&self, address: &str) -> Result<(), String> {
         let mut tx = self.pool.begin().await.map_err(|_| "klasor yazilamadi".to_string())?;
         let id = Self::lock_account(&mut tx, address).await?;
-        Self::seed_local(&mut tx, id).await?;
+        Self::seed_local(&mut tx, id).await.map_err(String::from)?;
         tx.commit().await.map_err(|_| "klasor yazilamadi".to_string())
     }
 
@@ -989,21 +1089,95 @@ impl AccountBook {
             .ok_or_else(|| "Hesap bulunamadı.".into())
     }
 
-    async fn seed_local(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64) -> Result<(), String> {
-        for (index, (ad, role)) in Self::DEFAULT_FOLDERS.iter().enumerate() {
+    /// Finds a current record by name. A retired system name resolves to its
+    /// role only when the account has no current record with that name.
+    async fn local_record_by_name(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: i64, name: &str,
+    ) -> Result<Option<(i64, Option<String>)>, String> {
+        let exact: Option<(i64, Option<String>)> = sqlx::query_as(
+            "select id, role from local_folder where account_id = $1 and ad = $2",
+        )
+        .bind(account).bind(name)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| "Yerel klasörler okunamadı.")?;
+        if exact.is_some() { return Ok(exact); }
+        let Some(role) = historical_role(name) else { return Ok(None); };
+        Ok(sqlx::query_as("select id, role from local_folder where account_id = $1 and role = $2")
+            .bind(account).bind(role)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| "Yerel klasörler okunamadı.")?)
+    }
+
+    /// Returns the current record name represented by a submitted name.
+    async fn local_name_by_history(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: i64, name: &str,
+    ) -> Result<Option<String>, String> {
+        let exact: Option<String> = sqlx::query_scalar(
+            "select ad from local_folder where account_id = $1 and ad = $2",
+        )
+        .bind(account).bind(name)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| "Yerel klasörler okunamadı.")?;
+        if exact.is_some() { return Ok(exact); }
+        let Some(role) = historical_role(name) else { return Ok(None); };
+        Ok(sqlx::query_scalar("select ad from local_folder where account_id = $1 and role = $2")
+            .bind(account).bind(role)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| "Yerel klasörler okunamadı.")?)
+    }
+
+    async fn seed_local(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64) -> Result<(), FolderError> {
+        for (index, (canonical, role)) in Self::DEFAULT_FOLDERS.iter().enumerate() {
+            let existing_role: Option<i64> = sqlx::query_scalar(
+                "select id from local_folder where account_id = $1 and role = $2",
+            )
+            .bind(id).bind(*role)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| FolderError::new("klasor_yazilamadi", "Local folders could not be read."))?;
+            if existing_role.is_some() { continue; }
+            let ad = Self::available_folder_name(tx, id, canonical).await?;
             sqlx::query(
                 "insert into local_folder (account_id, ad, sabit, sira, role) values ($1, $2, true, $3, $4)
                  on conflict (account_id, ad) do nothing",
             )
             .bind(id)
-            .bind(*ad)
+            .bind(ad)
             .bind(index as i32)
             .bind(*role)
             .execute(&mut **tx)
             .await
-            .map_err(|_| "klasor yazilamadi".to_string())?;
+            .map_err(|_| FolderError::new("klasor_yazilamadi", "Local folders could not be written."))?;
         }
         Ok(())
+    }
+
+    /// Keeps a user folder with the canonical name and gives the system folder
+    /// the first free English separator instead.
+    async fn available_folder_name(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: i64, canonical: &str,
+    ) -> Result<String, FolderError> {
+        sqlx::query_scalar(
+            "select candidate.ad from (
+                select $2::text as ad, 0 as sira
+                union all
+                select format('%s (System)', $2::text), 1
+                union all
+                select format('%s (System %s)', $2::text, n), n + 1
+                from generate_series(2, 1000) n
+             ) candidate
+             where not exists (select 1 from local_folder used
+                               where used.account_id = $1 and used.ad = candidate.ad)
+             order by candidate.sira limit 1",
+        )
+        .bind(account).bind(canonical)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| FolderError::new("klasor_yazilamadi", "A folder name could not be reserved."))
     }
 
     pub async fn local_folders(&self, address: &str) -> Result<Vec<(String, bool)>, String> {
@@ -1028,6 +1202,36 @@ impl AccountBook {
         ).bind(address).fetch_all(&self.pool).await.map_err(|_| "Klasörler okunamadı.".into())
     }
 
+    /// Resolves the mailbox selection to one folder owned by the account.
+    /// A numeric id is canonical; a name is accepted for saved links. A retired
+    /// system name resolves to its role only when no current record has that name.
+    pub(crate) async fn select_local_folder(
+        &self, address: &str, id: Option<i64>, name: Option<&str>,
+    ) -> Result<LocalFolder, FolderSelectionError> {
+        let folders = self.folder_settings(address).await.map_err(|_| FolderSelectionError::Database)?;
+        let by_id = id.and_then(|wanted| folders.iter().find(|folder| folder.id == wanted).cloned());
+        let by_name = name.and_then(|wanted| {
+            folders.iter().find(|folder| folder.ad == wanted).cloned()
+                .or_else(|| historical_role(wanted)
+                    .and_then(|role| folders.iter().find(|folder| folder.role.as_deref() == Some(role)).cloned()))
+        });
+        match (by_id, by_name) {
+            (Some(by_id), Some(by_name)) if by_id.id == by_name.id => Ok(by_id),
+            (Some(_), Some(_)) => Err(FolderSelectionError::Conflict),
+            (Some(by_id), None) if id.is_some() && name.is_none() => Ok(by_id),
+            (None, Some(by_name)) if id.is_none() && name.is_some() => Ok(by_name),
+            (None, None) if id.is_none() && name.is_none() => folders
+                .into_iter().find(|folder| folder.role.as_deref() == Some("inbox"))
+                .ok_or(FolderSelectionError::Missing),
+            _ => Err(FolderSelectionError::Missing),
+        }
+    }
+
+    pub(crate) async fn folder_by_role(&self, address: &str, role: &str) -> Result<Option<LocalFolder>, String> {
+        self.folder_settings(address).await
+            .map(|folders| folders.into_iter().find(|folder| folder.role.as_deref() == Some(role)))
+    }
+
     pub(crate) async fn folder_choices(&self, address: &str) -> Result<Vec<FolderChoice>, String> {
         sqlx::query_as(
             "select f.path, f.selectable from folder f
@@ -1049,26 +1253,32 @@ impl AccountBook {
     }
 
     pub async fn add_local_folder(&self, address: &str, ad: &str) -> Result<(), String> {
+        self.create_local_folder(address, ad).await.map_err(String::from)
+    }
+
+    pub(crate) async fn create_local_folder(&self, address: &str, ad: &str) -> Result<(), FolderError> {
         let mut tx = self.pool.begin().await.map_err(|_| "Klasör eklenemedi.".to_string())?;
         let id = Self::lock_account(&mut tx, address).await?;
         Self::insert_local_folder(&mut tx, id, ad).await?;
         tx.commit().await.map_err(|_| "Klasör eklenemedi.".into())
     }
 
-    pub(crate) async fn delete_local_folder(&self, address: &str, folder: i64) -> Result<(), String> {
+    pub(crate) async fn delete_local_folder(&self, address: &str, folder: i64) -> Result<(), FolderError> {
         let mut tx = self.pool.begin().await.map_err(|_| "Yerel klasör silinemedi.".to_string())?;
         let account = Self::lock_account(&mut tx, address).await?;
         let deleted = sqlx::query("delete from local_folder where account_id = $1 and id = $2 and not sabit and role is null")
             .bind(account).bind(folder).execute(&mut *tx).await.map_err(|_| "Yerel klasör silinemedi.")?;
-        if deleted.rows_affected() == 0 { return Err("Yalnızca bu hesaba eklediğiniz yerel klasörleri silebilirsiniz.".into()); }
+        if deleted.rows_affected() == 0 {
+            return Err(FolderError::new("klasor_silinemez", "Yalnızca bu hesaba eklediğiniz yerel klasörleri silebilirsiniz."));
+        }
         Self::bump_revision(&mut tx, address).await?;
         tx.commit().await.map_err(|_| "Yerel klasör silinemedi.".into())
     }
 
-    async fn insert_local_folder(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: i64, name: &str) -> Result<i64, String> {
+    async fn insert_local_folder(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: i64, name: &str) -> Result<i64, FolderError> {
         let name = name.trim();
         if name.is_empty() || name.contains(['\r', '\n', '\0']) {
-            return Err("Yeni yerel klasörün adını girin.".into());
+            return Err(FolderError::new("klasor_adi_gecersiz", "Yeni yerel klasörün adını girin."));
         }
         sqlx::query_scalar(
             "insert into local_folder (account_id, ad, sabit, sira)
@@ -1076,10 +1286,10 @@ impl AccountBook {
              on conflict (account_id, ad) do nothing returning id",
         )
         .bind(account).bind(name).fetch_optional(&mut **tx).await.map_err(|_| "Yerel klasör eklenemedi.")?
-        .ok_or_else(|| format!("{name} adlı bir yerel klasör zaten var."))
+        .ok_or_else(|| FolderError::with_name("klasor_adi_kullaniliyor", format!("{name} adlı bir yerel klasör zaten var."), name))
     }
 
-    pub(crate) async fn save_folder_links(&self, address: &str, selections: &[FolderSelection]) -> Result<bool, String> {
+    pub(crate) async fn save_folder_links(&self, address: &str, selections: &[FolderSelection]) -> Result<bool, FolderError> {
         let mut tx = self.pool.begin().await.map_err(|_| "Eşleştirmeler kaydedilemedi.".to_string())?;
         let account = Self::lock_account(&mut tx, address).await?;
         let current: Vec<(String, i64)> = sqlx::query_as(
@@ -1090,7 +1300,7 @@ impl AccountBook {
         ).bind(account).fetch_all(&mut *tx).await.map_err(|_| "Sunucu klasörleri okunamadı.")?;
         let mut current: HashMap<_, _> = current.into_iter().collect();
         if selections.len() != current.len() || !selections.iter().all(|row| current.remove(&row.path) == Some(row.previous)) {
-            return Err("Klasör listesi veya bağlantılar değişti. Seçimlerinizi gözden geçirin.".into());
+            return Err(FolderError::new("esleme_degisti", "Klasör listesi veya bağlantılar değişti. Seçimlerinizi gözden geçirin."));
         }
 
         let locals: Vec<(i64, String, Option<String>)> = sqlx::query_as("select id, ad, role from local_folder where account_id = $1")
@@ -1106,10 +1316,12 @@ impl AccountBook {
                 0 => 0,
                 id => {
                     let Some((_, name, role)) = locals.iter().find(|(local, _, _)| *local == id) else {
-                        return Err("Seçilen yerel klasör bu hesaba ait değil.".into());
+                        return Err(FolderError::new("yerel_klasor_yok", "Seçilen yerel klasör bu hesaba ait değil."));
                     };
-                    if !assigned.insert(id) { return Err(format!("{name} için yalnızca bir sunucu klasörü seçin.")); }
-                    sent_changed |= row.previous != id && role.as_deref() == Some("gonderilmis");
+                    if !assigned.insert(id) {
+                        return Err(FolderError::with_name("birden_cok_esleme", format!("{name} için yalnızca bir sunucu klasörü seçin."), name));
+                    }
+                    sent_changed |= row.previous != id && role.as_deref() == Some("sent");
                     id
                 }
             };
@@ -1135,35 +1347,30 @@ impl AccountBook {
     }
 
     pub async fn map_folder(&self, address: &str, server_path: &str, yerel: &str) -> Result<(), String> {
-        self.change_folder(address, server_path, yerel, None).await
+        self.change_folder(address, server_path, yerel, None).await.map_err(String::from)
     }
 
-    pub(crate) async fn change_folder(&self, address: &str, server_path: &str, yerel: &str, expected: Option<&str>) -> Result<(), String> {
+    pub(crate) async fn change_folder(&self, address: &str, server_path: &str, yerel: &str, expected: Option<&str>) -> Result<(), FolderError> {
         let mut tx = self.pool.begin().await.map_err(|_| "Eşleştirme kaydedilemedi.".to_string())?;
         let id = Self::lock_account(&mut tx, address).await?;
         let found: bool = sqlx::query_scalar("select exists (select 1 from folder where account_id = $1 and path = $2 and present and selectable)")
             .bind(id).bind(server_path).fetch_one(&mut *tx).await.map_err(|_| "Sunucu klasörü okunamadı.")?;
-        if !found { return Err("Bu sunucu klasörü seçilemiyor. Listeyi yenileyin.".into()); }
-        let local: Option<(i64, Option<String>)> = sqlx::query_as(
-            "select id, role from local_folder where account_id = $1 and ad = $2",
-        )
-        .bind(id)
-        .bind(yerel)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| "esleme yazilamadi".to_string())?;
-        let (local, role) = local.ok_or("Yerel klasör bulunamadı.")?;
+        if !found { return Err(FolderError::new("sunucu_klasoru_secilemez", "Bu sunucu klasörü seçilemiyor. Listeyi yenileyin.")); }
+        let local = Self::local_record_by_name(&mut tx, id, yerel).await.map_err(|_| "esleme yazilamadi".to_string())?;
+        let (local, role) = local.ok_or_else(|| FolderError::new("yerel_klasor_yok", "Yerel klasör bulunamadı."))?;
         let links: Vec<(String, i64, bool)> = sqlx::query_as(
             "select fm.server_path, fm.local_folder_id, fm.needs_review from folder_map fm
              join local_folder lf on lf.id = fm.local_folder_id and lf.account_id = fm.account_id
              where fm.account_id = $1 and (fm.server_path = $2 or (fm.local_folder_id = $3 and not fm.needs_review))",
         ).bind(id).bind(server_path).bind(local).fetch_all(&mut *tx).await.map_err(|_| "Eşleştirme okunamadı.")?;
         if links.iter().any(|(path, owner, _)| path == server_path && *owner != local) {
-            return Err("Bu sunucu klasörü başka bir yerel klasöre bağlı.".into());
+            return Err(FolderError::new("sunucu_klasoru_bagli", "Bu sunucu klasörü başka bir yerel klasöre bağlı."));
         }
         let current = links.iter().find(|(_, owner, needs_review)| *owner == local && !needs_review)
             .map(|(path, _, _)| path.as_str()).unwrap_or("");
-        if expected.is_some_and(|path| path != current) { return Err("Eşleştirme değişti. Sayfayı yenileyin.".into()); }
+        if expected.is_some_and(|path| path != current) {
+            return Err(FolderError::new("esleme_degisti", "Eşleştirme değişti. Sayfayı yenileyin."));
+        }
         sqlx::query("delete from folder_map where account_id = $1 and local_folder_id = $2 and server_path <> $3")
             .bind(id).bind(local).bind(server_path)
             .execute(&mut *tx)
@@ -1179,36 +1386,45 @@ impl AccountBook {
         .execute(&mut *tx)
         .await
         .map_err(|_| "esleme yazilamadi".to_string())?;
-        if role.as_deref() == Some("gonderilmis") && current != server_path {
+        if role.as_deref() == Some("sent") && current != server_path {
             Self::resume_sent_copies(&mut tx, address).await?;
         }
         Self::bump_revision(&mut tx, address).await?;
         tx.commit().await.map_err(|_| "Eşleştirme kaydedilemedi.".into())
     }
 
-    async fn resume_sent_copies(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, address: &str) -> Result<(), String> {
-        sqlx::query("update outbound set next_attempt_at = now() where account = $1 and status = 'kopya_yok'")
-            .bind(address).execute(&mut **tx).await.map_err(|_| "Gönderilen kopyası kuyruğu güncellenemedi.".to_string())?;
+    async fn resume_sent_copies(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, address: &str) -> Result<(), FolderError> {
+        sqlx::query("update outbound set next_attempt_at = now() where account = $1 and status = 'no_copy'")
+            .bind(address).execute(&mut **tx).await
+            .map_err(|_| FolderError::new("kopya_kuyrugu_guncellenemedi", "The sent-copy queue could not be updated."))?;
         Ok(())
     }
 
     pub async fn unmap_folder(&self, address: &str, server_path: &str) -> Result<(), String> {
-        self.remove_folder_link(address, server_path, None).await
+        self.remove_folder_link(address, server_path, None).await.map_err(String::from)
     }
 
-    pub(crate) async fn remove_folder_link(&self, address: &str, server_path: &str, expected: Option<&str>) -> Result<(), String> {
+    pub(crate) async fn remove_folder_link(&self, address: &str, server_path: &str, expected: Option<&str>) -> Result<(), FolderError> {
         let mut tx = self.pool.begin().await.map_err(|_| "Bağlantı kaldırılamadı.".to_string())?;
         let id = Self::lock_account(&mut tx, address).await?;
+        let expected = match expected {
+            None => None,
+            Some(name) => Self::local_name_by_history(&mut tx, id, name).await
+                .map_err(|_| "esleme kaldirilamadi".to_string())?
+                .or(Some(name.to_string())),
+        };
         let result = sqlx::query("delete from folder_map fm where account_id = $1 and server_path = $2
               and ($3::text is null or exists (select 1 from local_folder lf where lf.id = fm.local_folder_id
                    and lf.account_id = fm.account_id and lf.ad = $3))")
             .bind(id)
             .bind(server_path)
-            .bind(expected)
+            .bind(expected.as_deref())
             .execute(&mut *tx)
             .await
             .map_err(|_| "esleme kaldirilamadi".to_string())?;
-        if result.rows_affected() == 0 && expected.is_some() { return Err("Eşleştirme değişti. Sayfayı yenileyin.".into()); }
+        if result.rows_affected() == 0 && expected.is_some() {
+            return Err(FolderError::new("esleme_degisti", "Eşleştirme değişti. Sayfayı yenileyin."));
+        }
         Self::bump_revision(&mut tx, address).await?;
         tx.commit().await.map_err(|_| "Bağlantı kaldırılamadı.".into())
     }
@@ -1228,16 +1444,37 @@ impl AccountBook {
     }
 
     pub async fn resolve_server(&self, address: &str, yerel: &str) -> Result<Vec<String>, String> {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select f.path {USABLE_MAPPINGS} where a.address = $1 and lf.ad = $2")))
+        let paths: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select f.path {USABLE_MAPPINGS} where a.address = $1 and lf.ad = $2"
+        )))
         .bind(address)
         .bind(yerel)
         .fetch_all(&self.pool)
         .await
-        .map_err(|_| "esleme okunamadi".to_string())
+        .map_err(|_| "esleme okunamadi".to_string())?;
+        let current: bool = sqlx::query_scalar(
+            "select exists (select 1 from local_folder lf join account a on a.id = lf.account_id
+             where a.address = $1 and lf.ad = $2)",
+        )
+        .bind(address).bind(yerel)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| "esleme okunamadi".to_string())?;
+        if current { return Ok(paths); }
+        if let Some(role) = historical_role(yerel) {
+            let path = self.role_path(address, role).await?;
+            return Ok(path.into_iter().collect());
+        }
+        Ok(Vec::new())
     }
 
     pub async fn local_path(&self, address: &str, yerel: &str) -> Result<Option<String>, String> {
         Ok(self.resolve_server(address, yerel).await?.into_iter().next())
+    }
+
+    pub(crate) async fn local_path_id(&self, address: &str, folder: i64) -> Result<Option<String>, String> {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select f.path {USABLE_MAPPINGS} where a.address = $1 and lf.id = $2")))
+            .bind(address).bind(folder).fetch_optional(&self.pool).await.map_err(|_| "Eşleştirme okunamadı.".into())
     }
 
     pub(crate) async fn role_path(&self, address: &str, role: &str) -> Result<Option<String>, String> {
@@ -1246,23 +1483,23 @@ impl AccountBook {
     }
 
     pub async fn sent_folder(&self, address: &str) -> Result<Option<String>, String> {
-        self.role_path(address, "gonderilmis").await
+        self.role_path(address, "sent").await
     }
 
     pub async fn draft_folder(&self, address: &str) -> Result<Option<String>, String> {
-        self.role_path(address, "taslak").await
+        self.role_path(address, "drafts").await
     }
 
     pub async fn trash_folder(&self, address: &str) -> Result<Option<String>, String> {
-        self.role_path(address, "cop").await
+        self.role_path(address, "trash").await
     }
 
     pub async fn junk_folder(&self, address: &str) -> Result<Option<String>, String> {
-        self.role_path(address, "gereksiz").await
+        self.role_path(address, "spam").await
     }
 
     pub async fn archive_folder(&self, address: &str) -> Result<Option<String>, String> {
-        self.role_path(address, "arsiv").await
+        self.role_path(address, "archive").await
     }
 
     pub(crate) async fn server_available(&self, address: &str, path: &str) -> Result<bool, String> {

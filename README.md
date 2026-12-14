@@ -1,125 +1,122 @@
 # PluriMail
 
-`v0.0.17` · [Resmî web sitesi](https://plurimail.com/) · [Sürüm notları](CHANGELOG.md) · [Lisans](LICENSE)
+`v0.0.18` · [Türkçe](README.tr.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Changelog](CHANGELOG.md) · [License](LICENSE) · [Official website](https://plurimail.com/)
 
-PluriMail, mevcut posta hesaplarınızı tek gelen kutusunda toplayan ücretsiz ve açık kaynaklı bir posta istemcisidir. Windows veya Linux bilgisayarınıza kurabilir ya da kendi Linux sunucunuzda tarayıcıdan kullanabilirsiniz.
+PluriMail is a free, open-source email client that brings your existing email accounts into one inbox. Install it on Windows or Linux, or host it on your own Linux server and use it in a browser.
 
-| Bölüm | Ne var? |
+| Section | What it covers |
 | --- | --- |
-| [Sistem](#sistem) | Ne olduğu, hangi bileşenlerle çalıştığı ve sınırlar |
-| [Özellikler](#özellikler) | Ortak gelen kutusu, klasörler, arama, yazma ve gönderim |
-| [Masaüstü kurulumu](#masaüstü-kurulumu) | Windows x64 ve Linux amd64 paketleri, ilk açılış ve yedek |
-| [Çalışma biçimi](#çalışma-biçimi) | IMAP eşitleme, PostgreSQL ve SMTP kuyruğu |
-| [Gerekenler](#gerekenler) | Hazır paket ve kaynak derleme gereksinimleri |
-| [Linux kurulumu](#linux-kurulumu) | Veritabanı, ayar, systemd ve ilk giriş |
-| [HTTPS](#https-ile-dış-erişim) | Ters vekil ve sertifika |
-| [Posta hesabı ekleme](#posta-hesabı-ekleme) | Parola ve OAuth bağlantıları |
-| [Güvenlik ve gizlilik](#güvenlik-ve-gizlilik) | Şifreleme, oturum ve veri yeri |
-| [Yedekleme ve yükseltme](#yedekleme-ve-yükseltme) | Yedek, geri dönüş ve sürüm geçişi |
+| [System](#system) | Components and operating limits |
+| [Features](#features) | Shared inbox, folders, search, composing and sending |
+| [Desktop installation](#desktop-installation) | Windows and Linux packages, first launch and backups |
+| [How it works](#how-it-works) | IMAP sync, PostgreSQL and the SMTP queue |
+| [Requirements](#requirements) | Prebuilt packages and source builds |
+| [Linux server installation](#linux-server-installation) | Database, configuration, systemd and first sign-in |
+| [External access over HTTPS](#external-access-over-https) | Reverse proxy and TLS |
+| [Add an email account](#add-an-email-account) | Password and OAuth connections |
+| [Security and privacy](#security-and-privacy) | Encryption, sessions and data storage |
+| [Back up, upgrade and restore](#back-up-upgrade-and-restore) | Protected backups, schema upgrades and rollback |
 
-## Sistem
+## System
 
-PluriMail tek bir Rust uygulamasıdır. HTTP katmanı Axum, arka plan görevleri Tokio, veri erişimi SQLx ve PostgreSQL üzerindedir. Hızlı posta görünümü React ve TypeScript ile yazılır, Vite ile paketlenir ve Rust ikilisine eklenir. Hazır pakette kaynak kodu, Node.js veya derleyici bulundurmanız gerekmez.
+PluriMail is a single Rust application. Axum serves HTTP, Tokio runs background work, and SQLx accesses PostgreSQL. The fast mailbox view uses React and TypeScript. Vite builds it into assets the Rust binary serves. A prebuilt package includes these assets.
 
-| İhtiyaç | PluriMail’deki karşılık |
-| --- | --- |
-| Rust ile yazılmış webmail | Tek Rust ikilisi, Axum ve Tokio. |
-| Mevcut hesapları kullanma | IMAP ve SMTP; sağlayıcı değiştirme gerekmez. |
-| Self-hosted | Kendi PostgreSQL veritabanınız, ayar dizininiz ve kasınız. |
-| Çok hesap | Tüm Gelen Kutuları ortak listesi. |
-| Denetlenebilirlik | GNU AGPL-3.0 lisansı, GitHub deposu, sürüm etiketi. |
+Each installation serves one user. Mail delivery and upstream storage stay with your mail provider. PluriMail connects to IMAP and SMTP. Continuous draft saving, offline reading and desktop notifications are outside the current feature set.
 
-PluriMail **posta sunucusu değildir**. Posta hizmetiniz bağlı olduğunuz sağlayıcıda kalır. JMAP konuşmaz; mevcut IMAP/SMTP sunucularına bağlanır. Her kurulum tek kullanıcı içindir; sürekli taslak kaydı, çevrimdışı okuma ve masaüstü bildirimi yoktur.
+## Features
 
-## Özellikler
+- With two or more accounts, **All Inboxes** opens by default. Each row shows its source account. Unread counts, sorting and pagination cover the whole selection.
+- Connect with a mail or app password, discover server settings by email address, or use Google, Microsoft or Yandex OAuth. **Accounts → Reorder** changes the order of accounts.
+- Six built-in local folders are available. On the first connection, a standard role is mapped when the server provides one selectable folder for it. Use **Settings → Folders** to map existing IMAP folders to local names.
+- Search sender, subject, preview and stored message text. Filter unread or starred messages and sort by date, sender or subject. Each page holds up to 50 messages.
+- Remote images start blocked. Attachments are fetched from IMAP when requested. Compose formatted mail, add signatures, save drafts and remove original attachments when forwarding.
+- Configure a sending address for forwarded mail. PluriMail fills **From** when a trusted delivery header matches exactly one configured address.
+- SMTP delivery and the Sent copy have separate statuses. Messages with uncertain delivery stay available for review.
 
-- İki veya daha fazla hesapta açılış görünümü **Tüm Gelen Kutuları** olur. Her satırda kaynak hesap adresi görünür; okunmamış sayısı, sıralama ve sayfalama tüm kapsamı içerir.
-- Adresle sunucu bulma, posta/uygulama parolası, gelişmiş sunucu ayarları ve Google/Microsoft/Yandex OAuth bağlantısı desteklenir.
-- Sol paneldeki **Hesaplar → Sırala** ile posta hesaplarının sırasını değiştirebilirsiniz.
-- Altı hazır yerel klasör gelir. İlk bağlantıda tek bir seçilebilir sunucu klasörüne karşılık gelen standart roller otomatik eşlenir. **Ayarlar → Klasörler** ekranında mevcut IMAP klasörlerini yerel adlarla eşleyebilirsiniz.
-- Arama gönderen, konu, önizleme ve kayıtlı ileti metnini kapsar. Okunmamış/yıldızlı filtreleri, tarih/gönderen/konu sıralaması ve 50 satırlık sayfalama vardır.
-- Uzak görseller ilk okumada kapalıdır; ekler istek üzerine IMAP’ten alınır. Biçimlendirilmiş ileti, imza, taslak ve iletmede özgün ekleri kaldırma desteklenir.
-- Yönlendirilmiş posta için gönderim adresleri bağlanır; güvenilir teslimat başlığından tek eşleşme varsa **Kimden** alanı otomatik doldurulur.
-- SMTP kabulü ve Gönderilen kopyası ayrı izlenir; belirsiz gönderimler inceleme için saklanır.
+## How it works
 
-## Çalışma biçimi
+At startup PluriMail checks its credential store, recovers the outgoing queue and staggers account tasks. It renders the main mailbox on the first request and updates the list, reading pane or folders as you navigate. The fast view at `/uygulama` reads stored mail over HTTP.
 
-Açılışta kasa doğrulanır, gönderim kuyruğu toparlanır ve hesap görevleri zamana yayılır. İlk istekte ana kutu basılır; gezinmede yalnızca liste, okuma alanı veya klasör bölümü güncellenir. `/uygulama` hızlı görünümü kayıtlı veriyi HTTP üzerinden alır.
+Each account has an IMAP task. It waits in IDLE in Inbox and syncs Inbox before other selected folders. It stores headers in batches of 128 and fetches missing bodies in rounds of eight, prioritising the open message. PluriMail uses CONDSTORE for flag changes, QRESYNC and VANISHED for removed UIDs, and MOVE, UIDPLUS and COPYUID for moves when the server supports them.
 
-Her hesap için bir IMAP görevi çalışır. Gelen Kutusu’nda IDLE beklenir; eşitleme önce Gelen Kutusu’nda, sonra seçili sunucu klasörlerinde yapılır. Künye kayıtları 128’lik gruplarla yazılır; eksik gövdeler sekizerli turlarda alınır; açılan gövde önceliklidir. CONDSTORE değişen işaretleri, QRESYNC ve VANISHED silinen UID’leri alır. Desteklenen sunucularda toplu taşımada MOVE, UIDPLUS ve COPYUID kullanılır.
+PostgreSQL handles search, filters, ordering and pagination. An account, folder, UIDVALIDITY and UID identify each message.
 
-Liste, arama, filtreleme, sıralama ve sayfalama PostgreSQL’de yapılır; tarayıcıya en çok 50 satır gönderilir. İleti kimliği hesap, klasör, UIDVALIDITY ve UID bileşimidir.
+## Desktop installation
 
-## Masaüstü kurulumu
-
-[v0.0.17 sürüm sayfasından](https://github.com/Varyndor/PluriMail/releases/tag/v0.0.17) işletim sisteminize uygun paketi ve yanındaki `.sha256` dosyasını alın.
+Get the package for your operating system and its `.sha256` file from the [v0.0.18 release](https://github.com/Varyndor/PluriMail/releases/tag/v0.0.18).
 
 ### Windows Desktop (.exe)
 
-Windows 10 22H2 ve Windows 11 (x64) için [Windows Desktop kurucusunu indirin](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_windows-desktop_x64-setup.exe) · [SHA-256](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_windows-desktop_x64-setup.exe.sha256). Kurulumdan sonra Başlat menüsünden **PluriMail**’i çalıştırın.
+For Windows 10 22H2 and Windows 11 (x64), [download the Windows installer](https://github.com/Varyndor/PluriMail/releases/download/v0.0.18/PluriMail_0.0.18_windows-desktop_x64-setup.exe) and its [SHA-256 file](https://github.com/Varyndor/PluriMail/releases/download/v0.0.18/PluriMail_0.0.18_windows-desktop_x64-setup.exe.sha256). Open **PluriMail** from the Start menu after installation.
 
 ### Linux Desktop (.deb)
 
-Debian 13 ve Ubuntu 24.04 LTS (amd64) için aynı paketi kullanın. [Linux Desktop paketini indirin](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_linux-desktop_amd64.deb) · [SHA-256](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail_0.0.17_linux-desktop_amd64.deb.sha256)
+Use the same package on Debian 13 and Ubuntu 24.04 LTS (amd64). [Download the Linux desktop package](https://github.com/Varyndor/PluriMail/releases/download/v0.0.18/PluriMail_0.0.18_linux-desktop_amd64.deb) and its [SHA-256 file](https://github.com/Varyndor/PluriMail/releases/download/v0.0.18/PluriMail_0.0.18_linux-desktop_amd64.deb.sha256).
 
-Paket yöneticinizle açın veya indirdiğiniz dizinde APT ile kurun.
+Open it with your package manager or use APT from the download directory.
 
 ```bash
-sudo apt install ./PluriMail_0.0.17_linux-desktop_amd64.deb
+sudo apt install ./PluriMail_0.0.18_linux-desktop_amd64.deb
 ```
 
-Masaüstü paketi kendi PostgreSQL bileşenini içerir. İlk açılışta PluriMail parolanızı belirleyin ve **Hesap ekle** üzerinden posta hesabınızı bağlayın. Sağlayıcınızın izin verdiği posta veya uygulama parolasını kullanın. **Masaüstü → Arka planda çalış** açıksa pencereyi kapattığınızda eşitleme sürer. Aynı menüden masaüstü açılışında otomatik başlatmayı seçebilir veya **PluriMail’i kapat** ile uygulamadan çıkabilirsiniz.
+### First launch and language
 
-Güncellemeden önce **Dosya → Yedek al** üzerinden profilinizin yedeğini alın. Yeni paketi aynı işletim sistemi kullanıcısıyla kurun. Yedeğinizi geri yüklemek için **Dosya → Yedekten geri yükle** yolunu kullanın. Geri yüklenen farklı bir profil ilk girişte kendi parolasını ister.
+The desktop package includes PostgreSQL. Create your PluriMail sign-in password on first launch, then choose **Add account**. Use the mail password or app password your provider accepts.
 
-### Masaüstünde OAuth ile hesap bağlama
+**Desktop → Language** offers **Automatic**, **English**, **Türkçe**, **Español**, **Deutsch** and **Français**. Automatic uses a supported operating system language, with English as the fallback. Changes apply after **Desktop → Quit PluriMail** and reopening. If **Run in background** is enabled, closing the window leaves synchronisation running. The Windows installer has its own language choice. **Start PluriMail at sign-in** controls automatic startup.
 
-Sağlayıcıda kendi uygulama kaydınızı açın. **Ayarlar → Posta sağlayıcıları** ekranındaki yerel dönüş adresini sağlayıcıya kopyalayın. İstemci kimliğini ve sağlayıcının istediği istemci sırrını PluriMail’e kaydedin.
+Back up the profile with **File → Back up** before updating. Install the new package using the same operating system account. If PluriMail asks you to update the profile, use **File → Update profile**. Use **File → Restore from backup** to restore. A profile from another installation requires its own sign-in password the first time.
 
-- **Google** için **Desktop app** kaydını ve `https://mail.google.com/` kapsamını kullanın. Uygulama **Testing** durumundaysa posta hesabını **Test users** listesine ekleyin. [Google masaüstü OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
-- **Microsoft** için Entra’da dönüş adresini **Mobile and desktop applications** platformuna ekleyin. Kişisel Outlook hesabı bağlayacaksanız kişisel Microsoft hesaplarını destekleyen kayıt türünü seçin. [Microsoft dönüş adresleri](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
-- **Yandex** için **For user authorization → Web services** kaydını kullanın ve istemci sırrını girin. Posta erişimi için `mail:imap_full`, gönderim için `mail:smtp` kapsamını ekleyin. [Yandex uygulama kaydı](https://yandex.com/dev/id/doc/en/register-auth)
+### Connect a desktop account with OAuth
 
-**Hesap ekle** veya **Ayarlar → Hesaplar → Yeniden bağlan** üzerinden sistem tarayıcısında posta iznini verin.
+Create an application registration with your provider. Copy the local redirect URI shown in **Settings → Mail providers** into the provider registration. Save the client ID and the client secret if required by the provider.
 
-## Gerekenler
+- **Google** uses a **Desktop app** registration with the `https://mail.google.com/` scope. Add your account to **Test users** if the consent screen is in **Testing**. [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+- **Microsoft** uses the **Mobile and desktop applications** platform in Microsoft Entra. For a personal Outlook account, select an account type that supports personal Microsoft accounts. [Microsoft redirect URIs](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)
+- **Yandex** uses **For user authorization → Web services**. Save the client secret and allow `mail:imap_full` for mail access and `mail:smtp` for sending. [Yandex application registration](https://yandex.com/dev/id/doc/en/register-auth)
 
-| Yapacağınız iş | Gerekenler |
+Open **Add account** or **Settings → Accounts → Reconnect** and grant permission in your system browser.
+
+<a name="masaüstünde-oauth-ile-hesap-bağlama"></a>
+
+[Türkçe masaüstü OAuth kılavuzu](README.tr.md#masaüstünde-oauth-ile-hesap-bağlama) · [Guía de OAuth de escritorio en español](README.es.md#desktop-oauth) · [Deutsche Desktop-OAuth-Anleitung](README.de.md#desktop-oauth) · [Guide OAuth de bureau en français](README.fr.md#desktop-oauth)
+
+## Requirements
+
+| Task | Requirements |
 | --- | --- |
-| Hazır PluriMail ikilisini çalıştırmak | İşletim sisteminize ve işlemcinize uygun `plurimail` ikilisi, ulaşılabilir bir PostgreSQL veritabanı, uygulama ayarı ve tarayıcı. Linux ikilisinin bağlandığı sistem kütüphaneleri, TLS bağlantıları için de sistemin güncel sertifika deposu gerekir. |
-| İlk veritabanını hazırlamak veya şemayı güncellemek | Aynı sürümün `plurimail-sema` ikilisi ve veritabanında tablo oluşturabilen bir uygulama rolü. Aşağıdaki kurulum örneği PostgreSQL 17 kullanır. |
-| Kaynaktan derlemek | Rust 1.100.0 ve Cargo, Node.js 20.19 veya daha yeni bir 20.x sürümü ya da 22.12 ve üzeri, npm. Linux’ta C derleyicisi, bağlayıcı, CMake, `pkg-config` ve OpenSSL geliştirme başlıkları. Git, kaynağı depodan almak için kullanılır. |
-| Kaynak kodu geliştirmek | Derleme araçlarıyla birlikte çalışmak istediğiniz düzenleyici ve kendi doğrulama araçlarınız. `crates/` Rust kodunu, `web/` ön yüz kaynaklarını içerir. Cargo ve npm kilit dosyaları derlemede kullanılacak bağımlılık sürümlerini belirler. |
-| Yedek almak ve geri yüklemek | PostgreSQL istemci araçları `pg_dump`, `pg_restore` ve `psql`. |
+| Run the prebuilt server binary | A compatible Linux x86_64 system, its runtime libraries and system CA certificates, an accessible PostgreSQL database, application configuration and a browser. |
+| Initialise or upgrade the database schema | The matching `plurimail-schema` executable and a PostgreSQL role that owns the target database and can create tables. This guide uses PostgreSQL 17. |
+| Build from source | Rust and Cargo 1.100.0, Node.js and npm, a C compiler and linker, CMake, `pkg-config` and OpenSSL headers. Use Git to clone the repository. |
+| Back up and restore a server | PostgreSQL client commands `pg_dump`, `pg_restore` and `psql`. |
 
-Hazır ikili, tarayıcıda açılan ön yüzü ve marka görsellerini içinde taşır. Rust, Cargo, Node.js, npm ve derleyici araçları kaynak derlemesinde kullanılır. Kurulum için sunucuya iki ikiliyi ve `plurimail.example.toml` örneğini almanız yeterli. Servis kendi ayar ve veri diziniyle açılır. Hesapları tarayıcıdan yönetirsiniz.
+The frontend lock permits Node.js 20.19 or later in 20.x, 22.13 or later in 22.x, and 23.5 or later when the optional WASM backend is installed. Use a supported Node.js release for the build. The examples use the Cargo and npm lockfiles.
 
-### Linux ikilisi ile kitaplıklar
+### Linux runtime libraries
 
-Bir Linux ikilisini kurmadan önce `ldd ./plurimail` komutuyla bağlı kitaplıklara bakabilirsiniz. Eksik görünen kitaplıkları kendi dağıtımınızın paket yöneticisiyle kurun. Özellikle OpenSSL çalışma zamanı kitaplıklarının sürümü, ikilinin derlendiği ortama bağlıdır. Uyumlu ikili bulamadığınızda kullanacağınız Linux ortamında kaynak derlemesi yapın. [PluriMail’in kullandığı TLS kütüphanesi](https://github.com/sfackler/rust-native-tls)
+Run `ldd ./plurimail` to see which libraries the binary needs. Install any missing libraries using your distribution’s package manager. OpenSSL runtime versions depend on the build environment. If you need a binary for another Linux environment, build from source on that environment.
 
-## Linux kurulumu
+## Linux server installation
 
-Paket adları ve PostgreSQL’i başlatma yöntemi dağıtımınıza göre değişir. Sunucunuzda PostgreSQL’i kurup başlatın. Komutlar Bash ve `sudo` ile yazıldı. Yönetici hesabınız farklı bir yöntem kullanıyorsa `sudo` ile verilen adımları o yöntemle uygulayın. PluriMail servisi aşağıdaki ayrı kullanıcı hesabıyla çalışır.
+Install and start PostgreSQL using your distribution’s packages. The examples use Bash and `sudo`. The service runs under its own operating system account.
 
-### Hazır Linux paketi kullanacaksanız
+### Install the prebuilt Linux server package
 
-[Linux Server arşivini](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail-v0.0.17-linux-x86_64.tar.gz) ve [SHA-256 dosyasını](https://github.com/Varyndor/PluriMail/releases/download/v0.0.17/PluriMail-v0.0.17-linux-x86_64.tar.gz.sha256) aynı dizine alın. Bu arşiv Linux x86_64 içindir. Özeti doğrulayıp paketi açın. `plurimail`, `plurimail-sema` ve `plurimail.example.toml` dosyaları gerekir. İki ikiliyi aşağıdaki konumlara kurduktan sonra **Veritabanını ve ayar dosyasını hazırlayın** adımına geçin.
-
-```bash
-sha256sum --check PluriMail-v0.0.17-linux-x86_64.tar.gz.sha256
-tar -xzf PluriMail-v0.0.17-linux-x86_64.tar.gz
-cd PluriMail-v0.0.17-linux-x86_64
-```
+Save the [Linux server archive](https://github.com/Varyndor/PluriMail/releases/download/v0.0.18/PluriMail-v0.0.18-linux-x86_64.tar.gz) and its [SHA-256 file](https://github.com/Varyndor/PluriMail/releases/download/v0.0.18/PluriMail-v0.0.18-linux-x86_64.tar.gz.sha256) in the same directory. The archive targets Linux x86_64. Verify and unpack it, then install both binaries.
 
 ```bash
-sudo install -m 0755 plurimail /usr/local/bin/plurimail
-sudo install -m 0755 plurimail-sema /usr/local/bin/plurimail-sema
+sha256sum --check PluriMail-v0.0.18-linux-x86_64.tar.gz.sha256 &&
+tar -xzf PluriMail-v0.0.18-linux-x86_64.tar.gz &&
+cd PluriMail-v0.0.18-linux-x86_64 &&
+sudo install -m 0755 plurimail /usr/local/bin/plurimail &&
+sudo install -m 0755 plurimail-schema /usr/local/bin/plurimail-schema
 ```
 
-### Kaynak kodu derleyecekseniz
+Continue with [the database and configuration](#prepare-the-database-and-configuration).
 
-Dağıtımınızın paket yöneticisiyle tabloda belirtilen derleme araçlarını, Node.js ve npm’yi, `curl` ve sistemin kök sertifika paketini kurun. Depodan klonlayacaksanız Git’i de kurun. Rust ve Cargo’yu kendi hesabınıza aşağıdaki komutlarla kurabilirsiniz. [Rust kurulumu](https://rust-lang.org/install/)
+### Build from source
+
+Install the build tools, Node.js, npm, Git, `curl` and the system CA bundle. Install the Rust toolchain in your own user account. [Rust installation](https://rust-lang.org/install/)
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | \
@@ -131,22 +128,22 @@ node --version
 npm --version
 ```
 
-Aşağıdaki komutlar `v0.0.17` etiketini ev dizininize indirir. Ön yüz derlendiğinde Rust derlemesi onu ikilinin içine alır. `sudo` yalnız derlenen dosyaları yerlerine koyarken kullanılır.
+Clone the release tag and build the frontend before the Rust binary. Use `sudo` when installing the results.
 
 ```bash
 cd "$HOME"
-git clone --branch v0.0.17 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
+git clone --branch v0.0.18 --single-branch https://github.com/Varyndor/PluriMail.git plurimail-kaynak
 cd plurimail-kaynak
 (cd web && npm ci && npm run build)
 cargo +1.100.0 build --release --locked -p plurimail --bins --examples
 
 sudo install -m 0755 target/release/plurimail /usr/local/bin/plurimail
-sudo install -m 0755 target/release/examples/sema /usr/local/bin/plurimail-sema
+sudo install -m 0755 target/release/examples/schema /usr/local/bin/plurimail-schema
 ```
 
-### Veritabanını ve ayar dosyasını hazırlayın
+### Prepare the database and configuration
 
-Örnek, yerel PostgreSQL’in işletim sistemi hesabının `postgres` olduğunu varsayar. Uzak bir veritabanı kullanıyorsanız rolü ve veritabanını o sunucuda oluşturun. İlk komut uygulamanın PostgreSQL parolasını sorar. `psql` aynı parolayla bağlantı kurup `plurimail` kullanıcısını göstermeli. [PostgreSQL rolü oluşturma](https://www.postgresql.org/docs/17/app-createuser.html) · [Veritabanı sahibi](https://www.postgresql.org/docs/17/app-createdb.html)
+The example assumes the PostgreSQL operating system account is `postgres`. If you use a remote database, create the role and database there. The first command prompts for the PostgreSQL password. Use the same password with `psql`. [PostgreSQL createuser](https://www.postgresql.org/docs/17/app-createuser.html) · [PostgreSQL createdb](https://www.postgresql.org/docs/17/app-createdb.html)
 
 ```bash
 sudo -u postgres createuser --pwprompt --no-superuser --no-createdb --no-createrole plurimail
@@ -154,7 +151,7 @@ sudo -u postgres createdb --owner=plurimail plurimail
 psql -h 127.0.0.1 -U plurimail -d plurimail -W -c 'select current_user;'
 ```
 
-PluriMail için ayrı bir işletim sistemi hesabı açın. Ayar dizini bu hesaba ait olmalı. Uygulamada **Ayarlar** ekranından değişiklik yaptığınızda servis bu dizine yazar. Dosyayı `nano` veya tercih ettiğiniz bir metin düzenleyiciyle açın.
+Create the application account and protected directories, install the [example configuration](plurimail.example.toml), and create the vault key if the file is absent. Use your preferred editor to set up the configuration.
 
 ```bash
 id -u plurimail >/dev/null 2>&1 || \
@@ -173,7 +170,7 @@ sudo -u plurimail sh -c '
 sudo -u plurimail nano /etc/plurimail/plurimail.toml
 ```
 
-[Örnek ayar dosyasındaki](plurimail.example.toml) `data_dir`, `listen` ve `database_url` alanlarını aşağıdaki gibi düzenleyin. `PAROLA` yerine PostgreSQL için belirlediğiniz parolayı yazın. Parolada `@`, `:`, `/` veya `%` gibi karakterler varsa bağlantı adresinde yüzde kodlaması kullanın. Örneğin `@` karakteri `%40` olur. Diğer yedi ayarı örnekteki değerlerle bırakabilirsiniz. [PostgreSQL bağlantı adresi biçimi](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-CONNSTRING-URIS)
+Set `data_dir`, `listen` and `database_url` as shown. Use your PostgreSQL password in place of `PAROLA` and percent-encode reserved characters such as `@` as `%40`. Keep the other seven positive limits and timeouts in the sample unless you need to tune them. [PostgreSQL connection URIs](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-CONNSTRING-URIS)
 
 ```toml
 data_dir = "/srv/plurimail/veri"
@@ -181,26 +178,26 @@ listen = "127.0.0.1:8787"
 database_url = "postgres://plurimail:PAROLA@127.0.0.1:5432/plurimail"
 ```
 
-Bu dosyadaki `database_url` değerini aşağıdaki komut istediğinde girin. Komut veritabanı tablolarını oluşturur.
+Enter the database URL when prompted. The environment variable is passed to the schema tool for this command.
 
 ```bash
 sudo -u plurimail bash -c '
-  read -rs -p "PostgreSQL bağlantı adresi: " PLURIMAIL_DATABASE_URL || exit 1
+  read -rs -p "PostgreSQL connection URL: " PLURIMAIL_DATABASE_URL || exit 1
   printf "\n"
   export PLURIMAIL_DATABASE_URL
-  exec /usr/local/bin/plurimail-sema
+  exec /usr/local/bin/plurimail-schema
 '
 ```
 
-### Servisi başlatın
+### Start the service
 
-İlk açılışı bir terminalde yapmak için şu komutu kullanabilirsiniz. Terminali kapatırsanız süreç de kapanır.
+You can start PluriMail from a terminal for the first run. To set the operator language, use `PLURIMAIL_LANG=en`, `tr`, `es`, `de`, `fr` or `auto`. Automatic selection follows the Linux message locale in `LC_ALL`, `LC_MESSAGES` and `LANG` order and falls back to English.
 
 ```bash
-sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml /usr/local/bin/plurimail
+sudo -u plurimail env PLURIMAIL_LANG=en PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml /usr/local/bin/plurimail
 ```
 
-Servis olarak çalıştıracaksanız açık terminal sürecini kapatın. Aşağıdaki örnek systemd içindir. Başka bir servis yöneticisinde aynı kullanıcıyı, çalıştırılacak ikiliyi ve `PLURIMAIL_CONFIG` değişkenini tanımlayın.
+Stop the terminal instance before enabling the following systemd unit. Use the same service account, executable and `PLURIMAIL_CONFIG` for other service managers.
 
 ```bash
 sudo tee /etc/systemd/system/plurimail.service >/dev/null <<'UNIT'
@@ -214,6 +211,7 @@ User=plurimail
 Group=plurimail
 WorkingDirectory=/srv/plurimail
 Environment=PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml
+Environment=PLURIMAIL_LANG=en
 ExecStart=/usr/local/bin/plurimail
 Restart=on-failure
 UMask=0077
@@ -228,30 +226,32 @@ sudo systemctl enable --now plurimail
 sudo systemctl status plurimail --no-pager
 ```
 
-Servis açılmazsa `sudo journalctl -u plurimail -n 50 --no-pager` ile günlüğe bakın. [systemd hizmet tanımları](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
+For an existing unit, add or change `Environment=PLURIMAIL_LANG=en` in the `[Service]` section of a drop-in using `sudo systemctl edit plurimail`. Run `sudo systemctl daemon-reload` and `sudo systemctl restart plurimail`. Read startup errors with `sudo journalctl -u plurimail -n 50 --no-pager`. [systemd service configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 
-### İlk giriş parolasını oluşturun
+### Create the first sign-in password
 
-Tarayıcı sunucudaysa `http://127.0.0.1:8787/` adresini açın. Başka bir bilgisayardaysanız aşağıdaki komutu **kendi bilgisayarınızda** çalıştırın. `yonetici@sunucu` yerine SSH hesabınızı ve sunucu adresinizi yazın. Komut açıkken bilgisayarınızdaki tarayıcıdan aynı yerel adresi kullanın. Bu yöntem sunucuda çalışan bir SSH hizmeti gerektirir. [OpenSSH bağlantı yönlendirme seçenekleri](https://man.openbsd.org/ssh)
+Open `http://127.0.0.1:8787/` in a browser on the server. To connect from another computer, replace `yonetici@sunucu` with your SSH user and server, run the command from your computer, then open the same loopback address there. Keep the terminal connected. [OpenSSH forwarding](https://man.openbsd.org/ssh)
 
 ```bash
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 yonetici@sunucu
 ```
 
-Kurulum sayfasında PluriMail giriş parolanızı belirleyin ve giriş yapın. Bu parola, PostgreSQL parolasından ve bağlayacağınız posta hesaplarının parolalarından ayrıdır. Ardından sunucuda hazır durumunu denetleyin. İlk parola oluşturulduktan ve servis hazır olduktan sonra komut `204` yazmalı.
+Create your PluriMail sign-in password and sign in. This password is separate from the PostgreSQL role’s password and the mail or app passwords used by your provider. **Language → Automatic** uses your browser’s supported preference, with English as the fallback. Choose **English**, **Türkçe**, **Español**, **Deutsch** or **Français** explicitly on the sign-in page or in **Settings → General**. The web preference is independent of the service’s operator language.
+
+Once setup is complete, this check should print `204`.
 
 ```bash
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/hazir
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/ready
 ```
 
-## HTTPS ile dış erişim
+## External access over HTTPS
 
-İlk yerel girişi tamamladıktan sonra erişimi internete açabilirsiniz. Aşağıdaki örnekte `posta.ornek.com` geçen her yere kendi alan adınızı yazın. DNS’te `A` kaydını sunucunun IPv4 adresine yönlendirin. Örneği IPv4 ile kullanacaksanız alan adında eski bir `AAAA` kaydı kalmamalı. Sunucu veya barındırma panelindeki güvenlik duvarında TCP `80` ve `443` erişilebilir olmalı. PostgreSQL’in `5432` ve PluriMail’in `8787` bağlantı noktalarını yerel erişime ayırın. [Let’s Encrypt HTTP-01 doğrulaması](https://letsencrypt.org/docs/challenge-types/#http-01-challenge) · [Let’s Encrypt ve IPv6](https://letsencrypt.org/docs/ipv6-support/)
+Finish the first local sign-in before exposing the service. Replace `posta.ornek.com` throughout the example with your own hostname. Point its DNS address records at the server. Ensure names advertised over IPv4 and IPv6 can reach the reverse proxy. Allow TCP ports 80 and 443 as needed. Keep PostgreSQL on port 5432 and PluriMail on port 8787 accessible locally. [Let’s Encrypt HTTP-01 validation](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
 
 <details>
-<summary>Nginx ve Certbot örneği — genişletmek için tıklayın</summary>
+<summary>Example with Nginx and Certbot</summary>
 
-Bu örnek için Nginx ve Certbot’u paket yöneticinizle kurun ve Nginx’i başlatın. Örnekte Nginx, `/etc/nginx/conf.d/*.conf` dosyalarını `http` bloğu içinde okuyor. Dağıtımınız başka bir dizin kullanıyorsa aşağıdaki dosyayı Nginx’in okuduğu dizine kaydedin. İlk yapılandırma sertifika doğrulama dosyalarını sunar.
+Install and start Nginx and install Certbot. The example assumes Nginx includes `/etc/nginx/conf.d/*.conf` in its `http` block. Create the HTTP-only configuration first for the certificate challenge.
 
 ```bash
 sudo install -d -m 0755 /var/www/plurimail-acme
@@ -271,7 +271,7 @@ sudo nginx -t && sudo nginx -s reload
 sudo certbot certonly --webroot -w /var/www/plurimail-acme --cert-name posta.ornek.com -d posta.ornek.com
 ```
 
-Sertifikayı aldıktan sonra aynı dosyayı aşağıdaki yapılandırmayla değiştirin. Alan adını sertifika yollarında da düzeltin. IPv6 kaydı kullanacaksanız sunucunun IPv6 erişimini doğrulayın ve ilgili Nginx bloklarına `[::]:80` ile `[::]:443 ssl` dinlemelerini ekleyin. [Certbot webroot kullanımı](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot) · [Nginx HTTPS yapılandırması](https://nginx.org/en/docs/http/configuring_https_servers.html)
+Once Certbot issues the certificate, replace the configuration with the following HTTPS reverse proxy. Use the actual certificate paths. The upload size in Nginx should accommodate the attachment limit configured in PluriMail.
 
 ```bash
 sudo tee /etc/nginx/conf.d/plurimail.conf >/dev/null <<'NGINX'
@@ -305,7 +305,7 @@ NGINX
 sudo nginx -t && sudo nginx -s reload
 ```
 
-Bu örnekte Nginx, PluriMail’e `127.0.0.1` üzerinden bağlanır. Giriş denemelerinin tarayıcının IP adresine göre sayılması için `PLURIMAIL_TRUSTED_PROXY_IP=127.0.0.1` değişkenini servise verin. systemd kullanıyorsanız aşağıdaki dosyayı ekleyin. **Ayarlar** ekranında ek sınırını yükseltirseniz Nginx’in `client_max_body_size` değerini de buna göre değiştirin.
+The example proxy connects over loopback. Set `PLURIMAIL_TRUSTED_PROXY_IP=127.0.0.1` on the service so it can use the client address. Add a certificate renewal hook and check it with Certbot.
 
 ```bash
 sudo install -d /etc/systemd/system/plurimail.service.d
@@ -325,107 +325,173 @@ sudo chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/nginx-reload
 sudo certbot renew --dry-run
 ```
 
-Certbot paketiniz `certbot.timer` sağlıyorsa `sudo systemctl enable --now certbot.timer` ile etkinleştirin. Başka bir zamanlayıcı kullanıyorsanız `certbot renew` komutunu düzenli çalıştırın. Yukarıdaki betik sertifika yenilendiğinde Nginx’i yeniden yükler. Son olarak `https://posta.ornek.com/` üzerinden giriş yapın ve `/hazir` yolunun `204` verdiğini kontrol edin. [Certbot sertifika yenilemesi](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)
+If your package provides `certbot.timer`, enable it with `sudo systemctl enable --now certbot.timer`. Otherwise schedule `certbot renew`. Verify sign-in over HTTPS and check that `/ready` returns `204`. [Certbot certificate renewal](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)
 
 </details>
 
-## Posta hesabı ekleme
+## Add an email account
 
-**Hesap ekle** ekranına tam e-posta adresinizi yazın ve **Sunucuları bul** düğmesine basın. Sağlayıcı uygulama parolası istiyorsa o parolayı kullanın. Otomatik bulunan ayarlar eksikse **Gelişmiş sunucu ayarları** bölümüne sağlayıcınızın IMAP ve SMTP bilgilerini girin. Yalnız okumak istediğiniz hesaplarda **Yalnızca posta al** seçeneğini kullanabilirsiniz. Sunucunuzun DNS’e, HTTPS’e ve sağlayıcının IMAP ile SMTP bağlantı noktalarına çıkabilmesi gerekir.
+In **Add account**, enter the full email address and choose **Find servers**. Use an app password when your provider requires one. Fill in any missing IMAP or SMTP settings under **Advanced server settings**. Choose **Receive mail only** for an account you will use for reading. Your host must be able to resolve provider names and reach the provider’s HTTPS, IMAP and SMTP endpoints.
 
-### Sunucu sürümünde Google, Microsoft ve Yandex bağlantısı
+### Connect Google, Microsoft and Yandex on the server
 
-OAuth ile bağlanmak için sağlayıcıda bu kurulumunuza ait bir uygulama kaydı açın. **Ayarlar → Posta sağlayıcıları** ekranında görünen dönüş adresini sağlayıcıya aynen kaydedin. Örnekte bu adres `https://posta.ornek.com/oauth/donus`. İstemci kimliği ve sırrını aynı PluriMail ekranında kaydedin. Sonra **Hesap ekle** ekranından sağlayıcıyla bağlanıp posta hesabınıza izin verin.
+Create a separate application registration for this installation. In **Settings → Mail providers**, copy the redirect URI into the provider’s registration, for example `https://posta.ornek.com/oauth/callback`. Save the client ID and secret in PluriMail, then connect from **Add account**.
 
-- **Gmail** için Google Auth Platform’da **Web application** kaydı açın. Dönüş adresini **Authorized redirect URIs** alanına girin. **Data Access** bölümüne `https://mail.google.com/` kapsamını ekleyin. Kişisel hesapta uygulama **External** ve **Testing** durumundaysa posta hesabınızı **Test users** listesine ekleyin. Bu durumda Gmail yenileme belirtecinin süresi yedi gündür. [Google OAuth kurulumu](https://developers.google.com/identity/protocols/oauth2/web-server) · [Gmail posta kapsamı](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) · [Yenileme belirtecinin süresi](https://developers.google.com/identity/protocols/oauth2#expiration)
-- **Outlook ve Microsoft 365** için Microsoft Entra’da bir uygulama kaydı açın. Outlook.com kullanıyorsanız kişisel Microsoft hesaplarını destekleyen hesap türünü seçin. **Web** platformuna dönüş adresini ekleyin ve istemci sırrı oluşturun. PluriMail posta için `IMAP.AccessAsUser.All`, gönderim için `SMTP.Send`, oturum yenilemek için `offline_access` ister. Outlook.com ayarlarında IMAP’i açın. Kurum hesabında IMAP ve SMTP AUTH izinlerini yöneticinizle kontrol edin. [Microsoft uygulama kaydı](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) · [Microsoft posta izinleri](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth)
-- **Yandex Mail** için Yandex OAuth’ta **Web services** kaydı açın. Dönüş adresini ekleyin ve `mail:imap_full` ile gönderim için `mail:smtp` izinlerini seçin. Yandex Mail’in **E-posta istemcileri** ayarlarında IMAP ve OAuth erişimini açın. [Yandex uygulama kaydı](https://yandex.com/dev/id/doc/en/register-auth) · [Yandex posta izinleri](https://yandex.ru/support/yandex-360/business/mail/ru/web/security/oauth.html)
+- **Gmail.** Use **Web application** in Google Auth Platform. Add the URI to **Authorized redirect URIs** and the `https://mail.google.com/` scope under **Data Access**. For an **External** app in **Testing**, add your account to **Test users**. Google limits the Gmail refresh token to seven days in this case. [Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server) · [Gmail scope](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) · [Token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
+- **Outlook and Microsoft 365.** Register an application in Microsoft Entra. Pick an account type that supports personal Microsoft accounts if you use Outlook.com. Add the URI under **Web** and create a client secret. PluriMail requests `IMAP.AccessAsUser.All` for mail access, `SMTP.Send` for sending and `offline_access` to renew access. Enable IMAP in Outlook.com. For organisation accounts, check IMAP and SMTP AUTH with your administrator. [Microsoft application registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) · [Microsoft mail permissions](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth)
+- **Yandex Mail.** Use **Web services**, add the redirect URI, and grant `mail:imap_full` and `mail:smtp` as needed. Enable IMAP and OAuth in the Yandex Mail email client settings. [Yandex application registration](https://yandex.com/dev/id/doc/en/register-auth) · [Yandex mail permissions](https://yandex.ru/support/yandex-360/business/mail/ru/web/security/oauth.html)
 
-OAuth dönüşü başarısızsa tarayıcıdaki adresi, PluriMail ayarını ve sağlayıcı kaydını karşılaştırın. `https`, alan adı, varsa bağlantı noktası ve `/oauth/donus` yolu üçünde de aynı olmalı. İzin süresi dolan hesaplar için **Ayarlar → Hesaplar → Yeniden bağlan** üzerinden tekrar izin verin.
+If the redirect fails, compare the scheme, hostname, port if present, and `/oauth/callback` path in the browser, PluriMail settings and provider registration. Use **Settings → Accounts → Reconnect** to grant access again.
 
-### Bağlantıdan sonra
+### After connecting
 
-Eşleme gereken klasörler için **Ayarlar → Klasörler** ekranını kullanın. Gelen Kutusu eşlemesi tamamlanınca yeni iletiler listelenmeye başlar. İki veya daha fazla hesap bağladığınızda **Tüm Gelen Kutuları** bunları tek listede gösterir. Tek hesabın klasörlerini görmek için sol panelden o hesabı seçin.
+Map server folders from **Settings → Folders** if needed. Mail appears once Inbox is mapped. **All Inboxes** shows the combined list when you have at least two accounts. Select an individual account in the side panel to see its folders.
 
-Yönlendirilmiş postayı ilgili adresten yanıtlamak için **Ayarlar → Gönderim adresleri** ekranında adresi o posta kutusuna bağlayın. İleti yazarken **Kimden** alanından kullanacağınız adresi seçin.
+To reply to forwarded mail from another address, link the address to the mailbox in **Settings → Sending addresses**. Choose the address from **From** when composing.
 
-### Takıldığınızda
+### Troubleshooting
 
-- `/hazir` ilk giriş parolasını oluşturmadan önce `503` verir. Sonrasında da `503` görürseniz `sudo journalctl -u plurimail -n 50 --no-pager` ile veritabanı bağlantısını, şema kurulumunu ve `key` dosyasının okunabildiğini kontrol edin.
-- Nginx `502` döndürüyorsa sunucuda `curl -I http://127.0.0.1:8787/hazir` ve `sudo systemctl status plurimail` ile uygulamanın çalıştığını kontrol edin.
-- Hesap bağlıyken Gelen Kutusu boş görünüyorsa klasör eşlemesine bakın. Posta sunucusu kimlik doğrulamayı reddediyorsa adresi, uygulama parolası gerekip gerekmediğini ve sağlayıcıdaki IMAP/SMTP izinlerini kontrol edin.
+- `/ready` returns `503` before the first password is set. If it still returns `503`, use `sudo journalctl -u plurimail -n 50 --no-pager` to check the database, schema and access to the `key` file.
+- If Nginx returns `502`, check `curl -I http://127.0.0.1:8787/ready` and `sudo systemctl status plurimail` on the server.
+- If an account’s Inbox stays empty, check its folder mapping. If authentication fails, check the mailbox address, app password requirement and provider permissions.
 
-## Güvenlik ve gizlilik
+## Security and privacy
 
-| Konu | PluriMail’deki uygulama |
+| Topic | Behaviour |
 | --- | --- |
-| Giriş parolası | Argon2id ile özetlenir. |
-| Posta parolaları ve OAuth sırları | Uygulama anahtarıyla AES-256-GCM kullanılarak şifrelenir. |
-| Sunucu oturumu | Süreç belleğinde tutulur ve 12 saat geçerlidir. |
-| Masaüstü oturumu | Aynı profil yeniden açıldığında devam eder. **Oturumu kapat** oturum kaydını kaldırır. |
-| Uzak görseller | İlk okumada kapalıdır; yalnızca açık ileti için yüklenir. |
-| Posta verisi | Bağlı hesaplar, klasörler, künyeler, gövdeler ve arama metni kurulumun PostgreSQL veritabanındadır. Mektup sağlayıcıda kalır. |
-| Yedek | PostgreSQL dökümü, anahtar, varsa kasa/OAuth ayarı ve kuyruk dosyaları birlikte saklanır. |
+| Sign-in password | Hashed with Argon2id. |
+| Mail credentials and OAuth secrets | Encrypted with the application key using AES-256-GCM. |
+| Web session | Kept in process memory for up to 12 hours. |
+| Desktop session | Reopens with the same profile. **Sign out** removes the saved session. |
+| Remote images | Blocked initially and loaded only for the open message when requested. |
+| Email data | Accounts, folders, headers, bodies and search text are stored in the installation’s PostgreSQL database. Original mail stays with your provider. |
+| Backup | Includes the PostgreSQL dump, vault key, stored OAuth settings and outgoing queue files. |
 
-## Yedekleme ve yükseltme
+## Back up, upgrade and restore
 
-Aşağıdaki servis komutları systemd örneğine ait. Başka bir servis yöneticisi kullanıyorsanız PluriMail’i onun komutlarıyla durdurup başlatın.
+The service commands use systemd. Use your service manager’s equivalent commands if needed.
 
-### Yedek alın
+### Back up the server
 
 ```bash
 sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml \
-  /usr/local/bin/plurimail --yedek
+  /usr/local/bin/plurimail --backup
 ```
 
-Komut, oluşturduğu yedek dizininin yolunu gösterir. Bu kurulumda dizin `/srv/plurimail/veri/backup/` altındadır. Yedeği bir bütün olarak alın. PostgreSQL dökümü, kasa anahtarı, varsa OAuth ayarları ve gönderim kuyruğu birlikte geri yüklenir. `/etc/plurimail/plurimail.toml` dosyasının da korumalı bir kopyasını ayrı saklayın.
+The command prints the backup directory. Keep the whole directory together under protected storage with a copy of `/etc/plurimail/plurimail.toml`. The database dump, vault key, stored OAuth settings and outgoing queue files belong to the same backup.
 
-### Yeni sürüme geçin
+### Upgrade from schema 11 to 14
 
-Yeni sürümün hazır ikililerini kullanıyorsanız paketi açın ve yedek adımına geçin. Kaynaktan derleyecekseniz yeni sürümün README dosyasında gereken Rust sürümüne bakın. Gerekirse `rustup toolchain install` ile kurun ve kaynak dizininde `rustup override set` ile seçin. Aşağıdaki komutta kuracağınız sürümün etiketini yazın.
+v0.0.18 uses schema 14. Prepare the verified Linux server archive or build the v0.0.18 tag before the maintenance window. Use the same Bash session for the upgrade commands. In the extracted archive directory, set the paths below. If building from source, use the absolute paths of `target/release/plurimail` and `target/release/examples/schema` instead.
 
 ```bash
-cd "$HOME/plurimail-kaynak"
-git fetch origin --tags
-read -r -p 'Kurulacak sürüm etiketi: ' plurimail_surum
-git switch --detach "refs/tags/$plurimail_surum" && \
-  (cd web && npm ci && npm run build) && \
-  cargo build --release --locked -p plurimail --bins --examples
+plurimail_new="$PWD/plurimail"
+plurimail_schema_new="$PWD/plurimail-schema"
 ```
 
-Derleme bittikten sonra servisi durdurup yedeği tamamlayın.
+Confirm that the active installation runs on schema 11. Pause new requests and let in-flight sends settle. This step creates a unique, protected rollback directory before stopping the service and backing up its data. Record both paths printed by the commands. If an attempt stops after switching the service configuration or binaries, use the original rollback directory before starting a new attempt.
 
 ```bash
-sudo systemctl stop plurimail && \
-  sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml \
-  /usr/local/bin/plurimail --yedek
+backup_dir=
+rollback_dir=$(sudo mktemp -d /root/plurimail-onceki.XXXXXXXX) &&
+sudo install -m 0755 /usr/local/bin/plurimail "$rollback_dir/plurimail" &&
+sudo install -m 0755 /usr/local/bin/plurimail-sema "$rollback_dir/plurimail-sema" &&
+sudo install -m 0600 /etc/plurimail/plurimail.toml "$rollback_dir/plurimail.toml" &&
+printf '%s\n' "$rollback_dir" &&
+sudo systemctl stop plurimail &&
+backup_dir=$(sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml \
+  /usr/local/bin/plurimail --yedek) &&
+printf '%s\n' "$backup_dir"
 ```
 
-Yedek tamamlanınca yeni ikilileri yerlerine kurun. Hazır paket kullandıysanız **Hazır Linux paketi kullanacaksanız** bölümündeki kurulum komutlarını uygulayın. Kaynaktan derlediyseniz aşağıdaki yolları kullanın.
+Leave the original database and data directory available for rollback. Create the empty database `plurimail_v0018` and a separate configuration. In the editor, set `database_url` to that database and `data_dir` to a new empty path with a parent writable by the service account. Use the same single-line, double-quoted URL format as the example configuration.
 
 ```bash
-sudo install -m 0755 target/release/plurimail /usr/local/bin/plurimail
-sudo install -m 0755 target/release/examples/sema /usr/local/bin/plurimail-sema
+upgrade_conf=
+sudo -u postgres createdb --owner=plurimail plurimail_v0018 &&
+upgrade_conf=$(sudo -u plurimail mktemp /etc/plurimail/plurimail.14.XXXXXXXX.toml) &&
+sudo install -o plurimail -g plurimail -m 0600 \
+  /etc/plurimail/plurimail.toml "$upgrade_conf" &&
+sudo -u plurimail nano "$upgrade_conf"
 ```
 
-**Veritabanını ve ayar dosyasını hazırlayın** bölümündeki şema komutunu mevcut bağlantı adresiyle yeniden çalıştırın. Şema başarıyla güncellenince `sudo systemctl start plurimail` ile servisi açın ve `/hazir` denetimini tekrarlayın. Mevcut ayar dosyanızı ve kasa anahtarınızı kullanın.
-
-### Yedeği geri yükleyin
-
-Servisi durdurun. `plurimail` rolüne ait yeni, boş bir veritabanı oluşturun ve ayar dosyasındaki `database_url` değerini bu veritabanına yönlendirin. `data_dir` için örneğin `/srv/plurimail/geri-veri` gibi yeni bir yol seçin. Üst dizin servis hesabına yazılabilir olmalı. Hedefe şema kurmadan veya anahtar oluşturmadan aşağıdaki komutu çalıştırın. Yolun yerine `--yedek` komutunun gösterdiği tamamlanmış yedek dizinini yazın.
+Continue after confirming both targets in the new configuration. The previous binary restores the backup into the empty target. The new schema tool takes the URL from the same configuration and checks the example database name before migrating. The binaries and active configuration are replaced only after restore and migration succeed.
 
 ```bash
-sudo systemctl stop plurimail
-sudo -u postgres createdb --owner=plurimail plurimail_geri
-sudo -u plurimail nano /etc/plurimail/plurimail.toml
-
-sudo -u plurimail env PLURIMAIL_CONFIG=/etc/plurimail/plurimail.toml \
-  /usr/local/bin/plurimail --yedekten-don /srv/plurimail/veri/backup/YEDEK_DIZINI && \
-  sudo systemctl start plurimail
+test -n "${upgrade_conf:-}" && test -n "${backup_dir:-}" &&
+sudo -u plurimail env PLURIMAIL_CONFIG="$upgrade_conf" \
+  /usr/local/bin/plurimail --yedekten-don "$backup_dir" &&
+sudo install -m 0755 "$plurimail_schema_new" /usr/local/bin/plurimail-schema-v0.0.18 &&
+sudo -u plurimail bash -s -- "$upgrade_conf" <<'SCHEMA' &&
+db_url=$(sed -nE 's/^[[:blank:]]*database_url[[:blank:]]*=[[:blank:]]*"([^"]+)"[[:blank:]]*$/\1/p' "$1") || exit 1
+case "$db_url" in
+  postgres://*/plurimail_v0018|postgresql://*/plurimail_v0018) ;;
+  *) printf '%s\n' 'Use a single-line database_url for the plurimail_v0018 database in the upgrade configuration.' >&2; exit 1 ;;
+esac
+PLURIMAIL_DATABASE_URL="$db_url" exec /usr/local/bin/plurimail-schema-v0.0.18
+SCHEMA
+sudo install -m 0755 "$plurimail_new" /usr/local/bin/plurimail &&
+sudo install -m 0755 /usr/local/bin/plurimail-schema-v0.0.18 /usr/local/bin/plurimail-schema &&
+sudo install -o plurimail -g plurimail -m 0600 \
+  "$upgrade_conf" /etc/plurimail/plurimail.toml &&
+sudo systemctl start plurimail
 ```
 
-Giriş yapıp hesapları ve klasörleri gördüğünüzü doğrulayın. Eski veritabanınız ve veri dizininiz, geri yüklemeyi doğrulayana kadar elinizde kalsın.
+Wait for `/ready` to return `204`. Verify sign-in, accounts and folders before reopening public traffic.
 
-## Lisans
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/ready
+```
 
-PluriMail [GNU Affero Genel Kamu Lisansı v3](LICENSE) (`AGPL-3.0-only`) ile yayımlanır. [Telif bildirimi ve kaynak atfı koşulları](NOTICE.md) · [Ad ve logo kullanım kuralları](TRADEMARKS.md)
+### Roll back the upgrade
+
+Use the rollback directory printed before the service was stopped. Keep the upgraded data for inspection. If the new service processed mail, review sent messages and IMAP actions before bringing the old queue back online. These commands check the saved files before stopping the service and restoring the original binaries and configuration.
+
+```bash
+read -r -p 'Saved rollback directory ' rollback_dir &&
+test -n "$rollback_dir" &&
+sudo test -f "$rollback_dir/plurimail" &&
+sudo test -f "$rollback_dir/plurimail-sema" &&
+sudo test -f "$rollback_dir/plurimail.toml" &&
+sudo systemctl stop plurimail &&
+sudo install -m 0755 "$rollback_dir/plurimail" /usr/local/bin/plurimail &&
+sudo install -m 0755 "$rollback_dir/plurimail-sema" /usr/local/bin/plurimail-sema &&
+sudo install -o plurimail -g plurimail -m 0600 \
+  "$rollback_dir/plurimail.toml" /etc/plurimail/plurimail.toml &&
+sudo systemctl start plurimail
+```
+
+Verify sign-in and `/hazir` on the restored service before restoring public traffic.
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/hazir
+```
+
+### Restore a backup into an empty installation
+
+Use the PluriMail version that matches the backup’s schema. Enter the completed backup directory when prompted. In the editor, point `database_url` at the new `plurimail_geri` database and `data_dir` at a new empty path, such as `/srv/plurimail/geri-veri`. The parent must be writable by the service account. Leave the target without a vault key or schema. The commands save the previous configuration under a unique protected path and activate the new configuration after restore succeeds.
+
+```bash
+read -r -p 'Completed backup directory ' backup_dir &&
+test -n "$backup_dir" &&
+sudo systemctl stop plurimail &&
+sudo -u postgres createdb --owner=plurimail plurimail_geri &&
+restore_conf=$(sudo -u plurimail mktemp /etc/plurimail/plurimail.geri.XXXXXXXX.toml) &&
+sudo install -o plurimail -g plurimail -m 0600 \
+  /etc/plurimail/plurimail.toml "$restore_conf" &&
+sudo -u plurimail nano "$restore_conf" &&
+previous_conf=$(sudo mktemp /root/plurimail-ayar-onceki.XXXXXXXX.toml) &&
+sudo install -m 0600 /etc/plurimail/plurimail.toml "$previous_conf" &&
+printf '%s\n' "$previous_conf" &&
+sudo -u plurimail env PLURIMAIL_CONFIG="$restore_conf" \
+  /usr/local/bin/plurimail --restore "$backup_dir" &&
+sudo install -o plurimail -g plurimail -m 0600 \
+  "$restore_conf" /etc/plurimail/plurimail.toml &&
+sudo systemctl start plurimail
+```
+
+Verify sign-in, accounts and folders before retiring the old targets.
+
+## License
+
+PluriMail is released under the [GNU Affero General Public License v3](LICENSE) (`AGPL-3.0-only`). See the [copyright and attribution notice](NOTICE.md) and [name and logo policy](TRADEMARKS.md).

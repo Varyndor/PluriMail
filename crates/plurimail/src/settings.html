@@ -1,0 +1,510 @@
+<!doctype html>
+<!-- Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır. -->
+<html lang="{{lang}}" dir="{{dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ui-settings-title}}</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
+<link rel="icon" type="image/png" href="/favicon-32x32.png">
+<style>
+:root {
+  --primary: #015df4; --primary-hover: #0149c4; --cyan: #01d3f5;
+  --ink: #172b45; --ink-soft: #405873; --muted: #546b84;
+  --app-bg: #e9f0f7; --paper: #fff; --paper-soft: #f8fafd;
+  --border: #c9d8e8; --border-strong: #9eb9d5; --hover: #eaf3ff;
+  --logo-width: 14.5rem; --logo-padding: 1rem;
+  --nav-size: calc(var(--logo-width) + 2 * var(--logo-padding));
+  --nav: linear-gradient(155deg, #0130ac, #015df4);
+  --radius-control: 11px; --radius-card: 16px; --radius-dialog: 18px;
+  --shadow-button: 0 3px 0 #0149c4, 0 7px 14px rgba(1,93,244,.18);
+  --shadow-dialog: 0 4px 0 rgba(1,93,244,.08), 0 24px 64px rgba(30,65,110,.22);
+}
+#language-confirm { max-inline-size: min(30rem, 92vw); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; margin: 0; background: var(--app-bg); color: var(--ink); font: 15.5px/1.55 Inter, "Segoe UI", system-ui, sans-serif; }
+.app-header { display: flex; flex: none; align-items: stretch; min-height: 4.25rem; border-bottom: 1px solid var(--border); background: var(--paper-soft); }
+.logo { display: flex; align-items: center; flex: 0 0 var(--nav-size); padding: .55rem var(--logo-padding); background: #0130ac; }
+.logo a { display: block; flex: none; width: var(--logo-width); }
+.mark { display: block; width: 100%; height: auto; }
+.topbar { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: .8rem; min-width: 0; padding: .65rem 1.15rem .65rem calc(1rem + 5px); }
+.topbar h1 { margin: 0; font-size: 1.28rem; line-height: 1.2; }
+.settings-layout { display: grid; grid-template-columns: var(--nav-size) minmax(0, 1fr); flex: 1; min-height: 0; }
+.settings-nav { display: flex; flex-direction: column; align-items: stretch; gap: .25rem; padding: 1rem .8rem; background: var(--nav); }
+.settings-nav a { display: flex; align-items: center; min-height: 2.5rem; padding: .45rem .7rem; border: 1px solid transparent; border-radius: 9px; color: #fff; font-weight: 650; text-decoration: none; }
+.settings-nav a:hover { background: rgba(0,22,95,.25); }
+.settings-nav a[aria-current="page"] { background: rgba(0,22,95,.32); border-color: rgba(255,255,255,.45); box-shadow: inset 3px 0 var(--cyan); }
+.settings-nav a:focus-visible, .logo a:focus-visible { outline-color: var(--cyan); outline-offset: -2px; }
+.settings-content { min-width: 0; min-height: 0; overflow: auto; }
+main { width: 100%; max-width: 58rem; margin-inline: auto; padding: 1.25rem clamp(1rem, 3vw, 2rem) 2rem; }
+form { display: grid; gap: .85rem; }
+.settings-group { padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--paper); box-shadow: 0 2px 0 rgba(26,60,108,.04); }
+.settings-group h2, .settings-group summary { margin: 0; font-size: 1rem; font-weight: 750; }
+.settings-group summary { cursor: pointer; }
+.settings-group > p { margin: .55rem 0 0; color: var(--ink-soft); font-size: .88rem; }
+.language-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem); align-items: center; gap: .65rem 1rem; margin-block-end: .85rem; }
+.language-settings > p { margin: 0; }
+.language-select { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .6rem; }
+.language-select .primary { justify-self: stretch; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 12rem); gap: .45rem 1rem; align-items: start; padding: .7rem 0; }
+.field + .field { border-top: 1px solid var(--border); }
+.field:last-child { padding-bottom: 0; }
+.field label { font-weight: 650; }
+.field p { margin: .15rem 0 0; color: var(--ink-soft); font-size: .86rem; }
+.value { display: grid; grid-template-columns: minmax(0, 1fr) 2.9rem; align-items: center; gap: .2rem .5rem; }
+.unit, output { color: var(--ink-soft); font-size: .83rem; }
+.version { margin: 1.3rem 0 0; color: var(--ink-soft); font-size: .84rem; }
+output { grid-column: 1 / -1; }
+input, select { min-width: 0; width: 100%; min-height: 2.5rem; padding: .45rem .6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); font: inherit; background: var(--paper); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .45rem .75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font: 650 .88rem/1.25 Inter, "Segoe UI", system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+.button:hover { border-color: var(--primary); background: var(--hover); }
+.button:active { transform: translateY(1px); }
+.primary { justify-self: start; border-color: var(--primary-hover); color: #fff; background: var(--primary); box-shadow: var(--shadow-button); }
+.primary:hover { background: var(--primary-hover); }
+.button.danger { color: #a62c24; border-color: #dca6a2; }
+.button.danger:hover { color: #8d231b; background: #fff0ef; border-color: #a62c24; }
+:focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 2px; box-shadow: 0 0 0 2px var(--cyan); }
+.form-note { margin: 0 0 .85rem; padding: .65rem .8rem; background: #e1f7fc; color: #0130ac; border-radius: var(--radius-control); }
+.form-note.error { background: #fff0ef; color: #8d231b; }
+.oauth-callback-area { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .4rem .55rem; margin-top: .7rem; }
+.oauth-callback-area label, .oauth-callback-area p { grid-column: 1 / -1; }
+.oauth-callback-area p, .oauth-settings-form p, .oauth-settings-note { margin: 0; color: var(--ink-soft); font-size: .86rem; }
+.oauth-callback-area input { font-family: ui-monospace, Consolas, monospace; font-size: .87rem; }
+.oauth-provider { margin-top: .65rem; }
+.oauth-provider summary { padding: .05rem 0; }
+.oauth-status { display: inline-block; margin-inline-start: .35rem; padding: .2rem .5rem; border-radius: .4rem; color: var(--ink-soft); background: var(--app-bg); font-size: .78rem; font-weight: 650; }
+.oauth-status[data-ready="true"] { color: #0130ac; background: #e1f7fc; }
+.oauth-settings-form { display: grid; gap: .55rem; margin-top: .75rem; max-width: 37rem; }
+.oauth-settings-form label { display: grid; gap: .3rem; font-weight: 650; }
+.oauth-settings-form button { margin-top: .25rem; }
+.folder-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1rem; margin-bottom: .85rem; }
+.folder-account { display: grid; flex: 1 1 22rem; max-width: 34rem; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .55rem; }
+.folder-account label { font-weight: 650; }
+.account-summary { margin-bottom: .85rem; }
+.account-summary-top, .account-summary-actions { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .7rem 1rem; }
+.account-summary-top { justify-content: space-between; }
+.account-selector { flex: 1 1 18rem; min-width: 0; max-width: 34rem; gap: .3rem; }
+.account-selector label { font-weight: 650; }
+.account-connection-status { display: grid; justify-items: start; gap: .3rem; color: var(--ink-soft); font-size: .85rem; }
+.account-connection-status strong { display: inline-flex; align-items: center; min-height: 2.5rem; padding: .3rem .65rem; border-radius: 8px; background: var(--app-bg); }
+.account-connection-status:is([data-status="bagli"], [data-status="salt_alim"]) strong { color: #0130ac; background: #e1f7fc; }
+.account-connection-status:is([data-status="hatali"], [data-status="kopuk"]) strong { color: #8d231b; background: #fff0ef; }
+.account-summary-notes { display: grid; gap: .45rem; margin-top: .75rem; }
+.account-summary-notes:empty { display: none; }
+.account-summary-notes .form-note { margin: 0; overflow-wrap: anywhere; }
+.account-connection-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem 1rem; }
+.account-connection-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; min-width: 0; margin: .8rem 0 0; padding: 0; border: 0; }
+.account-server { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) 7rem; gap: .8rem 1rem; }
+.account-field { display: grid; align-content: start; min-width: 0; gap: .3rem; }
+.account-field > span:first-child, .account-field > label { font-size: .88rem; font-weight: 650; }
+.account-selection { display: flex; align-items: center; gap: .5rem; min-height: 2.3rem; font-weight: 650; }
+.account-selection input { width: 1rem; min-height: auto; height: 1rem; accent-color: var(--primary); }
+.account-signup { display: flex; justify-content: flex-end; padding-top: .8rem; border-top: 1px solid var(--border); }
+.folder-actions, .dialog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.mapping-card { padding: 0; }
+.mapping-card > p { margin: 0; padding: 1rem; }
+#folder-mapping { gap: 0; }
+.mapping-head, .mapping-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .45rem 1rem; padding: .65rem 1rem; }
+.mapping-head { border-radius: var(--radius-card) var(--radius-card) 0 0; color: var(--ink-soft); background: var(--paper-soft); font-size: .83rem; font-weight: 700; }
+.mapping-row { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.mapping-row:hover, .mapping-row:focus-within { background: var(--paper-soft); }
+.mapping-row > :first-child { white-space: pre-wrap; font-weight: 650; }
+.mapping-disabled { color: var(--muted); font-size: .9rem; }
+.mapping-target, .mapping-new { display: grid; min-width: 0; gap: .35rem; }
+.mapping-new { color: var(--ink-soft); font-size: .9rem; }
+.mapping-footer { display: flex; justify-content: flex-end; padding: .85rem 1rem 1rem; border-top: 1px solid var(--border); }
+dialog { width: min(28rem, calc(100% - 2rem)); padding: 1.15rem; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); color: var(--ink); background: var(--paper); box-shadow: var(--shadow-dialog); }
+dialog::backdrop { background: rgba(23,43,69,.38); }
+dialog h2 { margin: 0; font-size: 1.15rem; }
+dialog label { font-weight: 650; }
+dialog p { margin: 0; color: var(--ink-soft); font-size: .9rem; }
+.dialog-actions { justify-content: flex-end; }
+.sending-section { margin-top: .85rem; }
+.sending-section form { gap: .45rem; }
+.sending-section form > button { justify-self: start; }
+.help { display: block; margin: 0; color: var(--ink-soft); font-size: .86rem; }
+.sending-help { margin-top: .8rem; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper-soft); overflow-wrap: anywhere; }
+.sending-help dl, .sending-help p { margin: .55rem 0 0; color: var(--ink-soft); font-size: .88rem; }
+.sending-help dt { margin-top: .45rem; color: var(--ink); font-weight: 700; }
+.sending-help dd { margin-inline-start: 0; }
+.sending-list { display: grid; gap: .35rem; margin: .45rem 0 0; padding: 0; list-style: none; }
+.sending-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem; padding: .55rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.sending-list li:last-child { border: 0; padding-bottom: 0; }
+.sending-smtp { min-width: 0; margin: 0; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.sending-smtp legend { padding-inline: .3rem; color: var(--ink-soft); }
+@media (max-width: 1199px) {
+  .app-header { flex-direction: column; }
+  .logo { flex: 0 1 auto; }
+  .topbar { padding-inline-start: 1rem; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: .55rem 1rem; }
+  .settings-nav a { justify-content: center; text-align: center; overflow-wrap: anywhere; }
+  .settings-nav a[aria-current="page"] { box-shadow: inset 0 -3px var(--cyan); }
+}
+@media (max-width: 760px) {
+  .settings-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .logo { --logo-width: clamp(8rem, 43vw, 11.25rem); padding: .48rem .75rem; }
+  .topbar { padding: .5rem .7rem .5rem 1rem; gap: .45rem; }
+  .button, input, select { min-height: 2.7rem; }
+}
+@media (max-width: 520px) {
+  .settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field, .mapping-row, .account-connection-fields, .account-server { grid-template-columns: minmax(0, 1fr); }
+  .language-settings { grid-template-columns: minmax(0, 1fr); }
+  .mapping-head { display: none; }
+  .mapping-head + .mapping-row { border-top: 0; }
+  .folder-account { flex-basis: 100%; grid-template-columns: minmax(0, 1fr); }
+  .value { max-width: 12rem; }
+  .account-signup .button { width: 100%; }
+}
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="logo">
+    <a href="/" aria-label="{{ui-mailbox}}"><img class="mark" src="/logo.png" alt="PluriMail"></a>
+  </div>
+  <div class="topbar">
+    <h1 id="settings-heading">{{settings-heading}}</h1>
+    <a class="button" href="/">{{ui-back-to-mailbox}}</a>
+  </div>
+</header>
+<div class="settings-layout">
+  <nav class="settings-nav" aria-label="{{ui-settings-sections}}">
+    <a href="/ayar"{{general-active}}>{{ui-general}}</a>
+    <a href="/ayar/hesaplar"{{account-active}}>{{ui-accounts}}</a>
+    <a href="/ayar/saglayicilar"{{provider-active}}>{{ui-providers}}</a>
+    <a href="/ayar/klasorler"{{folder-active}}>{{ui-folders}}</a>
+    <a href="/ayar/gonderim-adresleri"{{sender-active}}>{{ui-sending-addresses}}</a>
+  </nav>
+  <div class="settings-content">
+  <main aria-labelledby="settings-heading"{{settings-saved}}{{settings-error}}>
+    {{language-choice}}
+    <p id="language-warning" role="status" hidden></p>
+    {{notice}}
+    <form method="post" action="/ayar"{{hidden}}>
+      <section class="settings-group" id="mail-attachments" aria-labelledby="mail-attachments-heading">
+        <h2 id="mail-attachments-heading">{{ui-mail-and-attachments}}</h2>
+        <div class="field">
+          <div>
+            <label for="attachment-limit-kb">{{ui-size-limit}}</label>
+            <p id="attachment-note">{{ui-size-limit-help}}</p>
+          </div>
+          <div class="value">
+            <input id="attachment-limit-kb" name="attachment_limit_kb" inputmode="decimal" data-digits="{{size-digits}}" data-decimal="{{size-decimal}}" data-max-bytes="{{size-max-bytes}}" title="{{ui-max-three-decimals}}" value="{{attachment-limit-kb}}" aria-describedby="attachment-unit attachment-note" required>
+            <span class="unit" id="attachment-unit">KB</span>
+            <output id="attachment-bytes" for="attachment-limit-kb" data-number-format="{{number-format}}" aria-live="off" hidden></output>
+          </div>
+        </div>
+      </section>
+      <section class="settings-group" id="connection" aria-labelledby="connection-heading">
+        <h2 id="connection-heading">{{ui-connection-and-sync}}</h2>
+        <div class="field">
+          <div>
+            <label for="connect-timeout">{{ui-connect-timeout}}</label>
+            <p id="connection-note">{{ui-connect-timeout-help}}</p>
+          </div>
+          <div class="value">
+            <input id="connect-timeout" type="number" min="1" max="9223372036854775807" name="connect_timeout" value="{{connect-timeout}}" aria-describedby="connection-unit connection-note" required>
+            <span class="unit" id="connection-unit">{{ui-seconds}}</span>
+          </div>
+        </div>
+        <div class="field">
+          <div>
+            <label for="idle-timeout">{{ui-new-mail-timeout}}</label>
+            <p id="idle-note">{{ui-new-mail-timeout-help}}</p>
+          </div>
+          <div class="value">
+            <input id="idle-timeout" type="number" min="1" max="9223372036854775807" name="idle_timeout" value="{{idle-timeout}}" aria-describedby="idle-unit idle-note" required>
+            <span class="unit" id="idle-unit">{{ui-seconds}}</span>
+          </div>
+        </div>
+        <div class="field">
+          <div>
+            <label for="smtp-timeout">{{ui-smtp-timeout}}</label>
+            <p id="smtp-note">{{ui-smtp-timeout-help}}</p>
+          </div>
+          <div class="value">
+            <input id="smtp-timeout" type="number" min="1" max="9223372036854775807" name="smtp_timeout" value="{{smtp-timeout}}" aria-describedby="smtp-unit smtp-note" required>
+            <span class="unit" id="smtp-unit">{{ui-seconds}}</span>
+          </div>
+        </div>
+      </section>
+      <details class="settings-group" id="advanced">
+        <summary>{{ui-advanced}}</summary>
+        <p id="advanced-note">{{ui-advanced-help}}</p>
+        <div class="field">
+          <label for="sync-accounts">{{ui-sync-accounts}}</label>
+          <div class="value">
+            <input id="sync-accounts" type="number" min="1" max="9223372036854775807" name="sync_accounts" value="{{sync-accounts}}" aria-describedby="sync-accounts-unit advanced-note" required>
+            <span class="unit" id="sync-accounts-unit">{{ui-account-unit}}</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="sync-batch">{{ui-sync-batch}}</label>
+          <div class="value">
+            <input id="sync-batch" type="number" min="1" max="9223372036854775807" name="sync_batch" value="{{sync-batch}}" aria-describedby="sync-batch-unit advanced-note" required>
+            <span class="unit" id="sync-batch-unit">{{ui-message-unit}}</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="oauth-timeout">{{ui-oauth-timeout}}</label>
+          <div class="value">
+            <input id="oauth-timeout" type="number" min="1" max="9223372036854775807" name="oauth_timeout" value="{{oauth-timeout}}" aria-describedby="oauth-timeout-unit advanced-note" required>
+            <span class="unit" id="oauth-timeout-unit">{{ui-seconds}}</span>
+          </div>
+        </div>
+      </details>
+      <button class="button primary" type="submit">{{ui-save-settings}}</button>
+    </form>
+    {{attachment-settings}}
+    <p class="version">{{version-label}} · <a href="{{official-site}}" rel="noreferrer">{{ui-official-site}}</a> · <a href="https://github.com/Varyndor/PluriMail/tree/v{{version}}">{{ui-source-code}}</a> · <a href="https://github.com/Varyndor/PluriMail/blob/v{{version}}/LICENSE">{{ui-license}}</a></p>
+    <p class="copyright"><a href="https://github.com/Varyndor/PluriMail/blob/v{{version}}/NOTICE.md">{{ui-copyright}}</a></p>
+  </main>
+  </div>
+</div>
+<dialog id="language-confirm" aria-labelledby="language-confirm-heading">
+  <p id="language-confirm-heading">{{ui-unsaved-settings}}</p>
+  <p role="status" data-language-warning hidden></p>
+  <form method="dialog" class="dialog-actions">
+    <button class="button primary" value="kaydet">{{ui-save}}</button>
+    <button class="button" value="sil">{{ui-discard-changes}}</button>
+    <button class="button" value="vazgec" autofocus>{{web-cancel}}</button>
+  </form>
+</dialog>
+{{localization}}
+<script>
+const { t } = plurimailLocale;
+const sizeInput = document.getElementById("attachment-limit-kb");
+const sizeOutput = document.getElementById("attachment-bytes");
+const sizeFormat = new Intl.NumberFormat(sizeOutput.dataset.numberFormat);
+const sizeDigits = [...sizeInput.dataset.digits];
+const sizeDecimal = sizeInput.dataset.decimal;
+const maxSizeBytes = BigInt(sizeInput.dataset.maxBytes);
+function readSizeBytes(value) {
+  const characters = [...value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")];
+  const boundary = characters.findIndex(character => character === sizeDecimal || character === "." || character === ",");
+  const asciiDigits = digits => digits.map(character => {
+    const digit = sizeDigits.indexOf(character);
+    return digit < 0 ? character : String(digit);
+  }).join("");
+  const whole = asciiDigits(boundary < 0 ? characters : characters.slice(0, boundary));
+  if (!whole || /[^0-9]/.test(whole)) return null;
+  let fraction = "";
+  if (boundary >= 0) {
+    fraction = asciiDigits(characters.slice(boundary + 1));
+    if (!fraction || fraction.length > 3 || /[^0-9]/.test(fraction)) return null;
+    if (characters[boundary] !== sizeDecimal && fraction.length === 3 && /^[1-9][0-9]{0,2}$/.test(whole)) return null;
+  }
+  const bytes = BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, "0"));
+  return bytes <= maxSizeBytes ? bytes : null;
+}
+function showSizeEquivalent() {
+  const bytes = readSizeBytes(sizeInput.value);
+  const invalid = bytes === null ? "web-setting-invalid-size" : bytes === 0n ? "web-setting-min-size" : "";
+  sizeInput.setCustomValidity(sizeInput.value && invalid ? t(invalid) : "");
+  sizeOutput.hidden = !!invalid;
+  if (bytes === null || bytes === 0n) return;
+  const whole = sizeFormat.format(bytes / 1000000n);
+  const fraction = (bytes % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
+  const localFraction = [...fraction].map(digit => sizeDigits[Number(digit)]).join("");
+  sizeOutput.value = whole + (localFraction ? sizeDecimal + localFraction : "") + " MB";
+}
+sizeInput.addEventListener("input", showSizeEquivalent);
+showSizeEquivalent();
+
+async function copyCallbackAddress(field, durum) {
+  try {
+    await navigator.clipboard.writeText(field.value);
+    durum.textContent = t("web-setting-return-copied");
+  } catch (_) {
+    field.focus();
+    field.select();
+  }
+}
+
+const callbackSuggestion = document.getElementById("oauth-callback-suggestion");
+if (callbackSuggestion) {
+  const callbackAddress = new URL("/oauth/callback", window.location.origin).href;
+  callbackSuggestion.value = callbackAddress;
+  for (const field of document.querySelectorAll("[data-oauth-return]")) {
+    if (!field.value) field.value = callbackAddress;
+  }
+  document.getElementById("oauth-callback-copy").addEventListener("click", () =>
+    copyCallbackAddress(callbackSuggestion, document.getElementById("oauth-callback-note")));
+}
+
+for (const button of document.querySelectorAll("[data-oauth-desktop-copy]")) {
+  button.addEventListener("click", () =>
+    copyCallbackAddress(button.form.elements.donus, button.form.querySelector("[data-oauth-copy-status]")));
+}
+
+const settingsAccount = document.querySelector("#folder-account, #sending-account, #connection-account");
+if (settingsAccount) {
+  const openAccount = settingsAccount.querySelector("option[selected]").value;
+  const showOpenAccount = () => { settingsAccount.value = openAccount; };
+  settingsAccount.addEventListener("change", () => {
+    settingsAccount.form.requestSubmit();
+    showOpenAccount();
+  });
+  window.addEventListener("pageshow", showOpenAccount);
+}
+
+const accountForm = document.getElementById("account-settings-form");
+if (accountForm) {
+  const smtp = document.getElementById("account-settings-smtp");
+  const smtpPassword = document.getElementById("account-smtp-password");
+  const { salt_alim, smtp_ayri_parola, smtp_parola } = accountForm.elements;
+  function showSendingFields() {
+    smtp.hidden = smtp.disabled = salt_alim.checked;
+    smtpPassword.hidden = smtp_parola.disabled = !smtp_ayri_parola.checked;
+  }
+  salt_alim.addEventListener("change", showSendingFields);
+  smtp_ayri_parola.addEventListener("change", showSendingFields);
+  showSendingFields();
+}
+
+const sendingForm = document.getElementById("sending-address-form");
+if (sendingForm) {
+  const smtp = sendingForm.querySelector(".sending-smtp");
+  const mod = sendingForm.elements.smtp_modu;
+  const showSmtpFields = () => { smtp.hidden = smtp.disabled = mod.value !== "ayri"; };
+  mod.addEventListener("change", showSmtpFields);
+  showSmtpFields();
+}
+
+for (const mappingSelect of document.querySelectorAll('#folder-mapping select[name="yerel"]')) {
+  const newNameInput = mappingSelect.parentElement.querySelector('input[name="yeni"]');
+  function showNewName() {
+    const isNew = mappingSelect.value === "-1";
+    newNameInput.parentElement.hidden = !isNew;
+    newNameInput.required = isNew;
+  }
+  mappingSelect.addEventListener("change", showNewName);
+  showNewName();
+}
+
+for (const trigger of document.querySelectorAll("[data-dialog]")) {
+  trigger.addEventListener("click", () => document.getElementById(trigger.dataset.dialog).showModal());
+}
+for (const close of document.querySelectorAll("dialog [data-dialog-close]")) {
+  close.addEventListener("click", () => close.closest("dialog").close());
+}
+
+const languageForm = document.querySelector("form.language-select");
+const languageConfirm = document.getElementById("language-confirm");
+const languageWarning = document.getElementById("language-warning");
+const settingsForms = [...document.querySelectorAll('main form[method="post"]:not(.language-select, [hidden])')];
+const formState = form => JSON.stringify([...new FormData(form)]);
+const initialSettings = new Map(settingsForms.map(form => [form, formState(form)]));
+const failedForm = document.querySelector("[data-settings-error]") && (
+  document.querySelector("form[data-settings-form-error]") ||
+  document.querySelector('#account-settings-form, #folder-mapping, form[action="/ayar"]:not([hidden])'));
+const providerSections = [...document.querySelectorAll(".oauth-provider")];
+let selectedProviderSection = providerSections.find(section => section.open);
+for (const section of providerSections) {
+  section.addEventListener("toggle", () => {
+    if (section.open) selectedProviderSection = section;
+    else if (section === selectedProviderSection) selectedProviderSection = providerSections.find(other => other.open);
+  });
+}
+const selectedProvider = () => selectedProviderSection?.querySelector('input[name="saglayici"]').value;
+const selectedSendingAddress = sendingForm?.elements.namedItem("secili_adres")?.value;
+const selectedAccount = settingsAccount?.querySelector("option[selected]")?.value;
+const changedForms = () => settingsForms.filter(form => form === failedForm || formState(form) !== initialSettings.get(form));
+const pendingLanguageKey = "plurimail.settings-language";
+let saving = false;
+
+function showLanguageWarning(metin) {
+  const dialogNote = languageConfirm.querySelector("[data-language-warning]");
+  dialogNote.hidden = languageWarning.hidden = true;
+  const note = languageConfirm.open ? dialogNote : languageWarning;
+  note.textContent = metin;
+  note.hidden = !metin;
+}
+
+for (const form of settingsForms) {
+  form.addEventListener("submit", event => {
+    if (event.defaultPrevented) return;
+    if (saving) event.preventDefault();
+    else saving = true;
+  });
+  form.addEventListener("input", plurimailLocale.check);
+  form.addEventListener("change", plurimailLocale.check);
+}
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("close", () => setTimeout(plurimailLocale.check, 0));
+}
+function refreshSettingsPage() {
+  const tab = document.querySelector('.settings-nav [aria-current="page"]');
+  const url = new URL(tab.href);
+  if (selectedAccount) url.searchParams.set("hesap", selectedAccount);
+  if (selectedSendingAddress) url.searchParams.set("adres", selectedSendingAddress);
+  const provider = selectedProvider();
+  if (provider) url.searchParams.set("saglayici", provider);
+  location.replace(url);
+}
+plurimailLocale.watch(refreshSettingsPage,
+  () => saving || changedForms().length > 0 || Boolean(document.querySelector("dialog[open]")),
+  showLanguageWarning);
+window.addEventListener("pageshow", event => { if (event.persisted) saving = false; });
+
+if (languageForm) {
+  const { language: languageSelect, hedef: targetSelect } = languageForm.elements;
+  function submitLanguage() {
+    saving = true;
+    languageForm.submit();
+  }
+  let pending;
+  try {
+    pending = JSON.parse(sessionStorage.getItem(pendingLanguageKey));
+    sessionStorage.removeItem(pendingLanguageKey);
+  } catch {}
+  if (document.querySelector("[data-settings-save]") && pending?.target === targetSelect.value
+      && [...languageSelect.options].some(option => option.value === pending.language)) {
+    languageSelect.value = pending.language;
+    submitLanguage();
+  }
+  languageForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (saving) {
+      showLanguageWarning(t("web-settings-saving"));
+      return;
+    }
+    if (!changedForms().length) {
+      submitLanguage();
+      return;
+    }
+    languageConfirm.returnValue = "";
+    if (!languageConfirm.open) languageConfirm.showModal();
+  });
+  languageConfirm.addEventListener("close", () => {
+    if (saving) return;
+    if (languageConfirm.returnValue === "sil") {
+      submitLanguage();
+    } else if (languageConfirm.returnValue === "kaydet") {
+      const changed = changedForms();
+      if (changed.length !== 1) {
+        showLanguageWarning(t("web-save-settings-separately"));
+        return;
+      }
+      const [form] = changed;
+      if (!form.reportValidity()) return;
+      const rememberLanguage = event => {
+        if (event.defaultPrevented) return;
+        try {
+          sessionStorage.setItem(pendingLanguageKey, JSON.stringify({ language: languageSelect.value, target: targetSelect.value }));
+        } catch {}
+      };
+      form.addEventListener("submit", rememberLanguage, { once: true });
+      form.requestSubmit();
+      form.removeEventListener("submit", rememberLanguage);
+    } else {
+      languageForm.reset();
+    }
+  });
+}
+</script>
+</body>
+</html>

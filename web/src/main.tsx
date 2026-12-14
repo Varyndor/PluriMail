@@ -1,25 +1,26 @@
 // Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
 
 import { createRoot } from "react-dom/client";
-import { Ekran } from "./ekran";
+import { Mailbox } from "./mailbox";
 
-const root = document.getElementById("kok");
-const veri = document.getElementById("kutu");
-const gelen = veri?.textContent ? JSON.parse(veri.textContent) as {
+const root = document.getElementById("root");
+const mailboxElement = document.getElementById("mailbox-data");
+const mailboxData = mailboxElement?.textContent ? JSON.parse(mailboxElement.textContent) as {
   hesaplar?: { adres: string }[];
-  klasorler?: { ad: string; rol: string }[];
+  klasorler?: { id?: string; ad: string; rol: string }[];
   mektuplar?: { hesap: string; klasor: string; uid: string; kimden: string; konu: string; tarih: string; yildiz?: boolean }[];
   govde?: string;
   acik?: string;
 } : null;
 const shell = document.querySelector(".shell");
-if (root && !shell) {
+if (root && !shell && globalThis.plurimailLocale) {
   root.hidden = false;
-  createRoot(root).render(<Ekran
-    hesaplar={(gelen?.hesaplar ?? []).map((satir) => satir.adres)}
-    klasorler={gelen?.klasorler ?? []}
-    mektuplar={gelen?.mektuplar ?? []}
-    mektup={gelen?.govde}
-    acik={gelen?.acik}
+  createRoot(root).render(<Mailbox
+    locale={globalThis.plurimailLocale}
+    accounts={(mailboxData?.hesaplar ?? []).map((row) => row.adres)}
+    folders={mailboxData?.klasorler ?? []}
+    messages={mailboxData?.mektuplar ?? []}
+    messageText={mailboxData?.govde}
+    openUid={mailboxData?.acik}
   />);
 }

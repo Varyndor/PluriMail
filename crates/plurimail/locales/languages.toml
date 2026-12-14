@@ -1,0 +1,76 @@
+fallback = "en"
+
+[[languages]]
+tag = "tr"
+name = "Türkçe"
+direction = "ltr"
+script = "Latn"
+format = "tr-TR"
+catalog = "tr.ftl"
+
+[[languages]]
+tag = "en"
+name = "English"
+direction = "ltr"
+script = "Latn"
+format = "en-GB"
+catalog = "en.ftl"
+
+[languages.region_formats]
+US = "en-US"
+
+[[languages]]
+tag = "es"
+name = "Español"
+direction = "ltr"
+script = "Latn"
+format = "es-ES"
+catalog = "es.ftl"
+
+[languages.region_formats]
+419 = "es-419"
+AR = "es-AR"
+CL = "es-CL"
+CO = "es-CO"
+MX = "es-MX"
+PE = "es-PE"
+US = "es-US"
+
+[[languages]]
+tag = "de"
+name = "Deutsch"
+direction = "ltr"
+script = "Latn"
+format = "de-DE"
+catalog = "de.ftl"
+
+[languages.region_formats]
+AT = "de-AT"
+CH = "de-CH"
+
+[[languages]]
+tag = "fr"
+name = "Français"
+direction = "ltr"
+script = "Latn"
+format = "fr-FR"
+catalog = "fr.ftl"
+
+[languages.region_formats]
+BE = "fr-BE"
+CA = "fr-CA"
+CH = "fr-CH"
+
+# Daha önce sunulan posta tarih biçimleri. Yeni bölgesel ayarlar
+# için bu tablo isteğe bağlıdır. Varsayılan desenler CLDR'den gelir.
+[mail_patterns.tr-TR]
+date = "dd.MM.yyyy"
+date_time = "dd.MM.yyyy HH:mm"
+
+[mail_patterns.en-GB]
+date = "dd/MM/yyyy"
+date_time = "dd/MM/yyyy HH:mm"
+
+[mail_patterns.en-US]
+date = "MM/dd/yyyy"
+date_time = "MM/dd/yyyy h:mm a"

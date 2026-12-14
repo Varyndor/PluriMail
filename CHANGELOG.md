@@ -1,60 +1,70 @@
-# Sürüm notları
+# Changelog
+
+[Türkçe](CHANGELOG.tr.md) · [Español](CHANGELOG.es.md) · [Deutsch](CHANGELOG.de.md) · [Français](CHANGELOG.fr.md)
+
+## v0.0.18
+
+- Added English, Turkish, Spanish, German and French to the web application, desktop application, Windows installer, Linux launcher and server tools. Automatic selection uses the browser or operating system preference, with English as the fallback.
+- Localized mailbox labels, dates, counts and operation results. Mail content and server folder identities are preserved.
+- Added five guides and five changelogs to the Linux server archive. The site and demo language choice covers the same five languages.
+
+This release uses schema 14. For an installation on schema 11, follow the [server upgrade guide](README.md#upgrade-from-schema-11-to-14) or use desktop profile maintenance.
 
 ## v0.0.17
 
-Windows ve Linux masaüstünde Google, Microsoft ve Yandex için kendi OAuth uygulama kaydınızı **Ayarlar → Posta sağlayıcıları** ekranından girebilirsiniz.
+On Windows and Linux desktop, you can enter your own Google, Microsoft and Yandex OAuth application registrations in **Settings → Mail providers**.
 
-- **Hesap ekle** ve **Yeniden bağlan** işlemleri kaydettiğiniz sağlayıcı bilgilerini kullanır.
-- Sağlayıcıya girilecek dönüş adresi ayar ekranında gösterilir ve kopyalanabilir.
-- Masaüstü OAuth ayarları profil yedeğine eklenir. Yedekten gelen web izinleri kendi sağlayıcı kayıtlarını kullanmaya devam eder.
-- Debian 13 ve Ubuntu 24.04 LTS için tek **Linux Desktop (.deb)** paketi yayımlanır. **Windows Desktop (.exe)** ve Linux sunucu arşiviyle birlikte her paket için bir SHA-256 dosyası sağlanır.
+- **Add account** and **Reconnect** use the saved provider settings.
+- The settings page displays the redirect URI to copy into the provider registration.
+- The desktop provider settings are included in the profile backup. Web grants restored from a backup continue to use their own provider registrations.
+- A single **Linux Desktop (.deb)** package is published for Debian 13 and Ubuntu 24.04 LTS. **Windows Desktop (.exe)**, the Linux desktop package and the Linux server archive each have a SHA-256 file.
 
 ## v0.0.16
 
-- Windows x64, Debian 13 amd64, Ubuntu 24.04 amd64 ve Linux x86_64 sunucu dağıtımlarının dosya adları ve sağlama toplamları belgelendi.
-- Kuruculara PluriMail lisans bildirimleri eklendi. Linux sunucu arşivi kaynak commit ve şema gereksinimini kaydeder.
-- Kurulum kılavuzu ve hızlı posta görünümünde **Dışa aktar** bağlantısı geri getirildi.
+- Documented package names and checksums for Windows x64, Debian 13 amd64, Ubuntu 24.04 amd64 and Linux x86_64 server.
+- Added the PluriMail license notices to installers. The Linux server archive records its source commit and required schema.
+- Restored the installation guide and the **Export** link in the fast mailbox view.
 
 ## v0.0.15
 
-Windows sürüm sayfasında uygulama ikilisi yayımlandı. Kurucular ve Linux sunucu arşivi bu sürümde yayımlanmadı.
+The Windows application binary was published. Installers and the Linux server archive were unavailable in this release.
 
-- Windows x64, Debian 13 amd64 ve Ubuntu 24.04 amd64 için masaüstü uygulaması eklendi. Kurucu, masaüstü için gereken PostgreSQL bileşenini içerir.
-- Masaüstünde ilk kurulumdan sonra posta kutusu açılır. Aynı profil yeniden açıldığında oturum sürer. **Oturumu kapat** bir sonraki açılışta parola sorulmasını sağlar.
-- Pencere kapalıyken posta eşitlenebilir. Uygulama, işletim sistemi oturumu açılınca otomatik başlatılabilir.
-- Uygulama menüsünden yedek alınabilir, yedek yeni bir profile geri yüklenebilir ve önceki profile dönülebilir.
+- Added the desktop application for Windows x64, Debian 13 amd64 and Ubuntu 24.04 amd64. Installers include the desktop PostgreSQL component.
+- The mailbox opens after initial setup. Reopening the same profile resumes the session. **Sign out** requires the password next time.
+- Mail can sync while the window is closed. The app can launch at operating system sign-in.
+- Back up from the app menu, restore to a new profile and switch to the previous profile.
 
-Sunucu kurulumu için şema gereksinimi 11. Masaüstü uygulaması kendi profilinin şemasını ilk açılışta hazırlar.
+The server requires schema 11. The desktop app prepares its own profile schema on first launch.
 
 ## v0.0.14
 
-- Seçilen iletiler ve klasörün tamamı okundu veya okunmadı olarak işaretlenebilir. **Tüm Gelen Kutuları** görünümünde klasör işlemi eşlenmiş gelen kutularını kapsar.
-- Arama, **Görünüm** ve **Klasör işlemleri** konu listesiyle hizalanır. **Bu sayfayı seç** ve seçili ileti işlemleri listenin altındadır.
-- Klasör işlemleri ve kalıcı silme onayları PluriMail içinde açılır. **Vazgeç** ve `Esc` onayı kapatır.
+- Mark selected messages or a whole folder as read or unread. **All Inboxes** applies folder operations to mapped inboxes.
+- Aligned search, **View** and **Folder actions** with the subject list. **Select this page** and selected-message actions appear below the list.
+- Folder operations and permanent deletion use in-app confirmation. **Cancel** and `Esc` dismiss it.
 
-Şema gereksinimi adım 11. Daha eski bir şemayla çalışan kurulumlarda veritabanını yedekleyin ve paketteki `plurimail-sema` aracını çalıştırın.
+This release requires schema 11. Back up the database before running the packaged `plurimail-sema` on an older schema.
 
 ## v0.0.13
 
-- Sol paneldeki **Hesaplar → Sırala** ile hesapların sırası kaydedilebilir.
-- Yeni hesaplarda tek bir seçilebilir sunucu klasörüne karşılık gelen standart roller otomatik eşlenir.
-- Mevcut IMAP klasörleri PluriMail’de yeni yerel adlarla eşlenebilir.
+- Save account order from **Accounts → Reorder** in the side panel.
+- Automatically map standard roles that match exactly one selectable folder on a new account.
+- Map existing IMAP folders to new local names in PluriMail.
 
-Güncellemeden önce veritabanınızı yedekleyin ve bu paketteki plurimail-sema aracıyla 10. ve 11. şema adımlarını uygulayın.
+Back up the database and apply schema steps 10 and 11 with the packaged `plurimail-sema` before upgrading.
 
 ## v0.0.12
 
-- Windows Live, Hotmail ve Outlook.com hesapları kişisel Microsoft giriş adresini kullanıyor.
+- Windows Live, Hotmail and Outlook.com accounts use the personal Microsoft sign-in endpoint.
 
 ## v0.0.11
 
-- Masaüstünde ileti listesi genişletildi. Filtreler ve sıralama aynı satırda yer alıyor, dar ekranlarda alt satıra geçiyor.
-- Posta kutusunda gezinirken oturum sona ererse giriş sayfası açılıyor.
+- Widened the desktop message list. Filters and sorting appear on one row and wrap on narrow screens.
+- The sign-in page opens if the session expires while navigating the mailbox.
 
 ## v0.0.10
 
-- Birden fazla IMAP ve SMTP hesabı için ortak gelen kutusu, arama, okunmamış ve yıldızlı filtreleri, sıralama ve sayfalama.
-- Google, Microsoft ve Yandex için OAuth bağlantısı ile posta ve uygulama parolasıyla hesap bağlama.
-- Hesap ayarları, sunucu klasörlerini eşleme, gönderim adresleri ve yönlendirilmiş postaya kaynak kutudan yanıt verme.
-- Dosya ekleri, taslaklar, gönderim kuyruğu, verilerin yedeklenmesi ve tarayıcıdaki posta işlemleri.
-- Kendi sunucunda derleme, kurulum, hesap bağlama ve yedekleme kılavuzu.
+- Combined inbox, search, unread and starred filters, sorting and pagination across IMAP and SMTP accounts.
+- Google, Microsoft and Yandex OAuth, plus mail and app password connections.
+- Account settings, server folder mappings, sending addresses, and replies from the source mailbox for forwarded mail.
+- Attachments, drafts, send queue, backups and browser-based mail operations.
+- Guides for self-hosted builds, installation, account setup and backups.

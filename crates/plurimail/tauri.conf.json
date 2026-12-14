@@ -3,7 +3,7 @@
   "mainBinaryName": "plurimail",
   "identifier": "com.plurimail.desktop",
   "build": {
-    "frontendDist": "masaustu-web"
+    "frontendDist": "desktop-web"
   },
   "app": {
     "windows": [],

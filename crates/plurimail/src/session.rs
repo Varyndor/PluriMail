@@ -41,7 +41,7 @@ pub(crate) struct RemoteFolder {
 
 pub(crate) async fn list_held<S: ImapTransport>(
     session: &mut async_imap::Session<S>, special_use: bool,
-) -> Result<Vec<RemoteFolder>, String> {
+) -> Result<Vec<RemoteFolder>, ImapError> {
     let mut folders = Vec::new();
     let plain = "LIST \"\" \"*\"";
     for command in [special_use.then_some("LIST \"\" \"*\" RETURN (SPECIAL-USE)"), Some(plain)].into_iter().flatten() {
@@ -50,14 +50,14 @@ pub(crate) async fn list_held<S: ImapTransport>(
             let Response::MailboxData(MailboxDatum::List(data)) = response else { return };
             let path = decode_utf7(&data.name);
             let (path, role) = if path.eq_ignore_ascii_case("INBOX") {
-                ("INBOX".to_string(), Some("gelen"))
+                ("INBOX".to_string(), Some("inbox"))
             } else {
                 let role = data.name_attributes.iter().find_map(|attribute| match attribute {
-                    NameAttribute::Sent => Some("gonderilmis"),
-                    NameAttribute::Drafts => Some("taslak"),
-                    NameAttribute::Trash => Some("cop"),
-                    NameAttribute::Junk => Some("gereksiz"),
-                    NameAttribute::Archive => Some("arsiv"),
+                    NameAttribute::Sent => Some("sent"),
+                    NameAttribute::Drafts => Some("drafts"),
+                    NameAttribute::Trash => Some("trash"),
+                    NameAttribute::Junk => Some("spam"),
+                    NameAttribute::Archive => Some("archive"),
                     _ => None,
                 });
                 (path, role)
@@ -71,10 +71,10 @@ pub(crate) async fn list_held<S: ImapTransport>(
         }).await?;
         if accepted { return Ok(folders); }
     }
-    Err("Sunucu klasörleri listelenemedi.".into())
+    Err(ImapError::ListRejected)
 }
 
-pub(crate) async fn list_remote(login: &Login) -> Result<Vec<RemoteFolder>, String> {
+pub(crate) async fn list_remote(login: &Login) -> Result<Vec<RemoteFolder>, ImapError> {
     let mut session = connect_login(login).await?;
     let capabilities = timeout(crate::engine::wait(), session.capabilities()).await
         .map_err(|_| "IMAP özellikleri okunamadı".to_string())?.ok();
@@ -98,7 +98,7 @@ pub fn decode_words(text: &str) -> String {
             if !(joined && between.chars().all(|byte| byte.is_ascii_whitespace())) {
                 out.push_str(between);
             }
-            let charset = word[..first].to_ascii_lowercase();
+            let charset = &word[..first];
             let encoding = &word[first + 1..first + 1 + second];
             let body = &word[body_at..body_at + close];
             let raw = if encoding.eq_ignore_ascii_case("Q") {
@@ -108,7 +108,7 @@ pub fn decode_words(text: &str) -> String {
             } else {
                 body.as_bytes().to_vec()
             };
-            out.push_str(&charset_text(&charset, &raw));
+            out.push_str(&crate::mime::charset(charset, &raw));
             last = index + 2 + body_at + close + 2;
             index = last;
             joined = true;
@@ -156,8 +156,9 @@ fn decode_q_bytes(text: &str) -> Vec<u8> {
             raw.push(b' ');
             index += 1;
         } else if bytes[index] == b'=' && index + 2 < bytes.len() {
-            let pair = &text[index + 1..index + 3];
-            raw.push(u8::from_str_radix(pair, 16).unwrap_or(b'?'));
+            let high = char::from(bytes[index + 1]).to_digit(16);
+            let low = char::from(bytes[index + 2]).to_digit(16);
+            raw.push(high.zip(low).map_or(b'?', |(high, low)| ((high << 4) | low) as u8));
             index += 3;
         } else {
             raw.push(bytes[index]);
@@ -165,26 +166,6 @@ fn decode_q_bytes(text: &str) -> Vec<u8> {
         }
     }
     raw
-}
-
-pub(crate) fn charset_text(charset: &str, raw: &[u8]) -> String {
-    if charset == "utf-8" || charset == "us-ascii" || charset.is_empty() {
-        return String::from_utf8_lossy(raw).into_owned();
-    }
-    if charset == "iso-8859-9" || charset == "windows-1254" {
-        return raw.iter().map(|byte| windows_1254(*byte)).collect();
-    }
-    String::from_utf8_lossy(raw).into_owned()
-}
-
-fn windows_1254(byte: u8) -> char {
-    match byte {
-        0x80 => '\u{20ac}', 0x82 => '\u{201a}', 0x83 => '\u{0192}', 0x84 => '\u{201e}', 0x85 => '\u{2026}', 0x86 => '\u{2020}', 0x87 => '\u{2021}',
-        0x88 => '\u{02c6}', 0x89 => '\u{2030}', 0x8A => '\u{0160}', 0x8B => '\u{2039}', 0x8C => '\u{0152}', 0x91 => '\u{2018}', 0x92 => '\u{2019}',
-        0x93 => '\u{201c}', 0x94 => '\u{201d}', 0x95 => '\u{2022}', 0x96 => '\u{2013}', 0x97 => '\u{2014}', 0x98 => '\u{02dc}', 0x99 => '\u{2122}',
-        0x9A => '\u{0161}', 0x9B => '\u{203a}', 0x9C => '\u{0153}', 0x9F => '\u{0178}', 0xD0 => '\u{011e}', 0xDD => '\u{0130}', 0xDE => '\u{015e}',
-        0xF0 => '\u{011f}', 0xFD => '\u{0131}', 0xFE => '\u{015f}', other => other as char,
-    }
 }
 
 pub struct BoxView {
@@ -257,13 +238,74 @@ pub struct Login {
 }
 
 impl Login {
-    pub(crate) async fn oauth_token(&self) -> Result<Option<String>, String> {
+    pub(crate) async fn oauth_token(&self) -> Result<Option<String>, crate::accounts::OAuthError> {
         match &self.oauth {
             Some(access) if self.security != Security::Plain => access.token().await.map(Some),
             Some(_) => Err("OAuth kimliği için şifreli bağlantı gerekli.".into()),
             None => Ok(None),
         }
     }
+}
+
+#[derive(Debug)]
+pub(crate) enum ImapError {
+    PasswordRejected,
+    AppPasswordRequired,
+    YandexRejected,
+    OAuthRejected,
+    ReconnectRequired,
+    ListRejected,
+    FlagRejected,
+    MoveRejected,
+    DeleteRejected,
+    ValidityChanged,
+    Other(String),
+}
+
+impl ImapError {
+    pub(crate) fn auth_rejected(&self) -> bool {
+        matches!(self, Self::PasswordRejected | Self::AppPasswordRequired | Self::YandexRejected
+            | Self::OAuthRejected | Self::ReconnectRequired)
+    }
+}
+
+impl From<String> for ImapError {
+    fn from(text: String) -> Self { Self::Other(text) }
+}
+
+impl From<&str> for ImapError {
+    fn from(text: &str) -> Self { Self::Other(text.into()) }
+}
+
+impl From<crate::accounts::OAuthError> for ImapError {
+    fn from(error: crate::accounts::OAuthError) -> Self {
+        match error {
+            crate::accounts::OAuthError::ReconnectRequired => Self::ReconnectRequired,
+            crate::accounts::OAuthError::Other(text) => Self::Other(text),
+        }
+    }
+}
+
+impl std::fmt::Display for ImapError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::PasswordRejected => "giriş olmadı",
+            Self::AppPasswordRequired => "uygulama parolası gerekli",
+            Self::YandexRejected => "yandex girişi reddedildi",
+            Self::OAuthRejected => "oauth imap reddedildi",
+            Self::ReconnectRequired => crate::accounts::OAUTH_RECONNECT_REQUIRED,
+            Self::ListRejected => "Sunucu klasörleri listelenemedi.",
+            Self::FlagRejected => "bayrak reddedildi",
+            Self::MoveRejected => "taşıma reddedildi",
+            Self::DeleteRejected => "silme reddedildi",
+            Self::ValidityChanged => "kaynak klasör geçerliliği değişti",
+            Self::Other(text) => text,
+        })
+    }
+}
+
+impl From<ImapError> for String {
+    fn from(error: ImapError) -> Self { error.to_string() }
 }
 
 async fn greeted<S: ImapTransport>(socket: S) -> Result<async_imap::Client<S>, String> {
@@ -280,21 +322,21 @@ async fn greeted<S: ImapTransport>(socket: S) -> Result<async_imap::Client<S>, S
 
 async fn login_client<S: ImapTransport>(
     client: async_imap::Client<S>, login: &Login,
-) -> Result<async_imap::Session<S>, String> {
+) -> Result<async_imap::Session<S>, ImapError> {
     timeout(crate::engine::wait(), client.login(&login.user, &login.password)).await
         .map_err(|_| "giriş zaman aşımı".to_string())?
         .map_err(|(error, _)| match error {
             async_imap::error::Error::No(reason) if reason.to_ascii_lowercase().contains("application-specific password required") =>
-                "uygulama parolası gerekli".to_string(),
+                ImapError::AppPasswordRequired,
             async_imap::error::Error::No(_) if ["imap.yandex.com", "imap.ya.ru"]
-                .iter().any(|host| login.host.eq_ignore_ascii_case(host)) => "yandex girişi reddedildi".to_string(),
+                .iter().any(|host| login.host.eq_ignore_ascii_case(host)) => ImapError::YandexRejected,
             async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)
-            | async_imap::error::Error::Validate(_) => "giriş olmadı".to_string(),
-            _ => "giriş okunamadı".to_string(),
+            | async_imap::error::Error::Validate(_) => ImapError::PasswordRejected,
+            _ => "giriş okunamadı".into(),
         })
 }
 
-pub(crate) async fn connect_login(login: &Login) -> Result<async_imap::Session<Box<dyn ImapTransport>>, String> {
+pub(crate) async fn connect_login(login: &Login) -> Result<async_imap::Session<Box<dyn ImapTransport>>, ImapError> {
     let token = login.oauth_token().await?;
     let client = connect(&login.host, login.port, login.security).await?;
     match (login.oauth.as_ref(), token) {
@@ -305,7 +347,7 @@ pub(crate) async fn connect_login(login: &Login) -> Result<async_imap::Session<B
 
 async fn oauth_client<S: ImapTransport>(
     client: async_imap::Client<S>, provider: crate::accounts::Provider, user: &str, token: &str,
-) -> Result<async_imap::Session<S>, String> {
+) -> Result<async_imap::Session<S>, ImapError> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let response = format!("user={user}\x01auth=Bearer {token}\x01\x01");
     // Yandex expects the initial response in the AUTHENTICATE command itself.
@@ -317,9 +359,34 @@ async fn oauth_client<S: ImapTransport>(
     timeout(crate::engine::wait(), client.authenticate(command, Xoauth2(reply))).await
         .map_err(|_| "giriş zaman aşımı".to_string())?
         .map_err(|(error, _)| match error {
-            async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) => "oauth imap reddedildi".into(),
+            async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) => ImapError::OAuthRejected,
             _ => "giriş okunamadı".into(),
         })
+}
+
+#[cfg(test)]
+mod oauth_tests {
+    use super::*;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use crate::accounts::Provider;
+
+    #[tokio::test]
+    async fn yandex_xoauth2_sends_initial_response_in_command() {
+        let (client, server) = tokio::io::duplex(4096);
+        let mut server = BufReader::new(server);
+        let mock = async {
+            let mut line = String::new();
+            server.read_line(&mut line).await.unwrap();
+            let (tag, command) = line.trim_end().split_once(' ').unwrap();
+            let wire = command.strip_prefix("AUTHENTICATE XOAUTH2 ").expect("XOAUTH2 ilk satırı");
+            assert_eq!(STANDARD.decode(wire).unwrap(), b"user=kum@yandex.com\x01auth=Bearer kum-token\x01\x01");
+            server.write_all(format!("{tag} OK authenticated\r\n").as_bytes()).await.unwrap();
+        };
+        let (session, ()) = tokio::join!(
+            oauth_client(async_imap::Client::new(client), Provider::Yandex, "kum@yandex.com", "kum-token"), mock,
+        );
+        assert!(session.is_ok());
+    }
 }
 
 struct Xoauth2(String);
@@ -332,30 +399,88 @@ impl async_imap::Authenticator for Xoauth2 {
     }
 }
 
-pub(crate) fn imap_auth_rejected(error: &str) -> bool {
-    matches!(error, "giriş olmadı" | "oauth imap reddedildi" | "uygulama parolası gerekli" | "yandex girişi reddedildi")
-        || error == crate::accounts::OAUTH_RECONNECT_REQUIRED
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ImapIssue {
+    PasswordRejected,
+    AppPasswordRequired,
+    YandexRejected,
+    OAuthRejected,
+    ReconnectRequired,
+    LoginRead,
+    Connection,
+    ConnectTimeout,
+    GreetingTimeout,
+    LoginTimeout,
+    Certificate,
+    StartTlsTimeout,
+    StartTlsRejected,
+    Greeting,
+    Disconnected,
+    InboxUnavailable,
+    InboxTimeout,
+    Database,
+    Vault,
+    SavedSettings,
+    SyncStopped,
+    Provider,
+    Command,
 }
 
-pub(crate) fn imap_issue(error: &str) -> &str {
+impl ImapIssue {
+    pub(crate) fn message(self, language: crate::locale::Language) -> &'static str {
+        use ImapIssue::*;
+        language.ui(match self {
+            PasswordRejected => "ui-imap-password-rejected",
+            AppPasswordRequired => "ui-imap-app-password",
+            YandexRejected => "ui-imap-yandex-rejected",
+            OAuthRejected => "ui-imap-oauth-rejected",
+            ReconnectRequired => "ui-imap-reconnect",
+            LoginRead => "ui-imap-login-read",
+            Connection => "ui-imap-unreachable",
+            ConnectTimeout => "ui-imap-connect-timeout",
+            GreetingTimeout => "ui-imap-greeting-timeout",
+            LoginTimeout => "ui-imap-login-timeout",
+            Certificate => "ui-imap-certificate",
+            StartTlsTimeout => "ui-imap-starttls-timeout",
+            StartTlsRejected => "ui-imap-starttls-rejected",
+            Greeting => "ui-imap-greeting",
+            Disconnected => "ui-imap-disconnected",
+            InboxUnavailable => "ui-imap-inbox-unavailable",
+            InboxTimeout => "ui-imap-inbox-timeout",
+            Database => "ui-imap-database",
+            Vault => "ui-imap-vault",
+            SavedSettings => "ui-imap-settings-failed",
+            SyncStopped => "ui-imap-sync-stopped",
+            Provider => "ui-imap-provider",
+            Command => "ui-imap-command",
+        })
+    }
+}
+
+pub(crate) fn imap_issue(error: &ImapError) -> ImapIssue {
+    use ImapIssue as Issue;
     match error {
-        "giriş olmadı" => "IMAP oturumu açılamadı. Kullanıcı adını ve posta parolasını kontrol edin.",
-        "uygulama parolası gerekli" => "IMAP sunucusu uygulama parolası istiyor. Sağlayıcınızdan posta uygulama parolası oluşturun veya sağlayıcıyla bağlanın.",
-        "yandex girişi reddedildi" => "Yandex giriş bilgisini reddetti. Kullanıcı adını doğrulayın, Yandex Mail’de IMAP erişimini açın ve posta uygulama parolası kullanın.",
-        "giriş okunamadı" => "IMAP giriş yanıtı okunamadı.",
-        "bağlantı kurulamadı" => "IMAP sunucusuna ulaşılamadı. Sunucu adresini ve bağlantı noktasını kontrol edin.",
-        "süre doldu" => "IMAP bağlantısı için bekleme süresi doldu. Sunucu adresini, bağlantı noktasını ve ağ erişimini kontrol edin.",
-        "karşılama zaman aşımı" => "IMAP sunucusu ilk yanıtı zamanında vermedi. Bağlantı noktasını ve güvenlik ayarını kontrol edin.",
-        "giriş zaman aşımı" => "IMAP sunucusu giriş isteğine zamanında yanıt vermedi.",
-        "oauth imap reddedildi" => "IMAP sunucusu sağlayıcı iznini reddetti. Doğru posta hesabını seçtiğinizi ve IMAP erişiminin açık olduğunu kontrol edin.",
-        error if error.starts_with("OAuth ") || error.starts_with("Sağlayıcı ") => error,
-        "Sertifika doğrulanamadı." => "IMAP TLS bağlantısı doğrulanamadı. Sunucu adını ve güvenlik ayarını kontrol edin.",
-        "IMAP STARTTLS zaman aşımı" => "IMAP STARTTLS isteği zaman aşımına uğradı.",
-        "IMAP sunucusu STARTTLS isteğini reddetti." => "IMAP sunucusu STARTTLS isteğini reddetti.",
-        "karşılama okunamadı" | "karşılama yok" => "IMAP sunucusunun karşılama yanıtı alınamadı.",
-        "bağlantı koptu" => "IMAP bağlantısı kesildi.",
-        "INBOX seçilemedi" => "Sunucudaki Gelen Kutusu seçilemedi.",
-        _ => "IMAP işlemi tamamlanamadı. Yeniden bağlanarak sunucu ayarlarını doğrulayabilirsiniz.",
+        ImapError::PasswordRejected => Issue::PasswordRejected,
+        ImapError::AppPasswordRequired => Issue::AppPasswordRequired,
+        ImapError::YandexRejected => Issue::YandexRejected,
+        ImapError::OAuthRejected => Issue::OAuthRejected,
+        ImapError::ReconnectRequired => Issue::ReconnectRequired,
+        ImapError::Other(text) => match text.as_str() {
+            "giriş okunamadı" => Issue::LoginRead,
+            "bağlantı kurulamadı" => Issue::Connection,
+            "süre doldu" => Issue::ConnectTimeout,
+            "karşılama zaman aşımı" => Issue::GreetingTimeout,
+            "giriş zaman aşımı" => Issue::LoginTimeout,
+            "Sertifika doğrulanamadı." => Issue::Certificate,
+            "IMAP STARTTLS zaman aşımı" => Issue::StartTlsTimeout,
+            "IMAP sunucusu STARTTLS isteğini reddetti." => Issue::StartTlsRejected,
+            "karşılama okunamadı" | "karşılama yok" => Issue::Greeting,
+            "bağlantı koptu" => Issue::Disconnected,
+            "INBOX seçilemedi" => Issue::InboxUnavailable,
+            error if error.starts_with("OAuth ") || error.starts_with("Sağlayıcı ") => Issue::Provider,
+            _ => Issue::Command,
+        },
+        _ => Issue::Command,
     }
 }
 
@@ -513,6 +638,12 @@ impl Session {
         limit: Duration,
         renewals: u32,
     ) -> Result<u32, String> {
+        self.watch_idle_result(host, port, user, pass, limit, renewals).await.map_err(String::from)
+    }
+
+    pub(crate) async fn watch_idle_result(
+        &self, host: &str, port: u16, user: &str, pass: &str, limit: Duration, renewals: u32,
+    ) -> Result<u32, ImapError> {
         let socket = TcpStream::connect((host, port))
             .await
             .map_err(|_| "bağlantı kurulamadı".to_string())?;
@@ -520,25 +651,25 @@ impl Session {
  let socket = tls_connect(host, socket, false).await?;
  let mut lines = BufReader::new(socket);
  login(&mut lines, user, pass).await?;
- return idle_loop(&mut lines, limit, renewals).await;
+  return idle_loop(&mut lines, limit, renewals).await.map_err(Into::into);
  }
  let mut lines = BufReader::new(socket);
  let greeting = read_line(&mut lines).await.map_err(|_| "karşılama yok".to_string())?;
  if !greeting.unwrap_or_default().contains("OK") {
- return Err("karşılama yok #1".to_string());
+  return Err("karşılama yok #1".into());
  }
  login(&mut lines, user, pass).await?;
- idle_loop(&mut lines, limit, renewals).await
+  idle_loop(&mut lines, limit, renewals).await.map_err(Into::into)
 }
 }
 
-async fn login<R: AsyncBufRead + Unpin + tokio::io::AsyncWrite>(lines: &mut R, user: &str, pass: &str) -> Result<(), String> {
+async fn login<R: AsyncBufRead + Unpin + tokio::io::AsyncWrite>(lines: &mut R, user: &str, pass: &str) -> Result<(), ImapError> {
     lines.write_all(format!("a1 LOGIN {user} {pass}\r\n").as_bytes()).await.map_err(|_| "giriş yazılamadı".to_string())?;
     loop {
         let line = read_line(lines).await.map_err(|_| "giriş okunamadı".to_string())?.ok_or("giriş okunamadı")?;
-        if line.contains(pass) { return Err("parola cevapta".to_string()); }
+        if line.contains(pass) { return Err("parola cevapta".into()); }
         if line.starts_with("a1 ") {
-            if !line.contains("OK") { return Err("giriş olmadı".to_string()); }
+            if !line.contains("OK") { return Err(ImapError::PasswordRejected); }
             return Ok(());
         }
     }
@@ -874,6 +1005,10 @@ if line.starts_with("a3 ") { break; }
     }
 
     pub async fn inbox_count(&self, host: &str, port: u16, user: &str, pass: &str, accept_invalid: bool) -> Result<u32, String> {
+        self.inbox_count_result(host, port, user, pass, accept_invalid).await.map_err(String::from)
+    }
+
+    pub(crate) async fn inbox_count_result(&self, host: &str, port: u16, user: &str, pass: &str, accept_invalid: bool) -> Result<u32, ImapError> {
         let socket = timeout(crate::engine::wait(), TcpStream::connect((host, port)))
             .await
             .map_err(|_| "bağlantı kurulamadı".to_string())?
@@ -890,20 +1025,12 @@ if line.starts_with("a3 ") { break; }
     }
 }
 
-async fn read_count<R: AsyncBufRead + Unpin + tokio::io::AsyncWrite>(lines: &mut R, user: &str, pass: &str) -> Result<u32, String> {
+async fn read_count<R: AsyncBufRead + Unpin + tokio::io::AsyncWrite>(lines: &mut R, user: &str, pass: &str) -> Result<u32, ImapError> {
     let greeting = read_line(lines).await.map_err(|_| "karşılama yok".to_string())?;
     if !greeting.unwrap_or_default().contains("OK") {
-        return Err("karşılama yok".to_string());
+        return Err("karşılama yok".into());
     }
-    lines.write_all(format!("a1 LOGIN {user} {pass}\r\n").as_bytes()).await.map_err(|_| "giriş yazılamadı".to_string())?;
-    loop {
-        let line = read_line(lines).await.map_err(|_| "giriş okunamadı".to_string())?.ok_or("giriş okunamadı")?;
-        if line.contains(pass) { return Err("parola cevapta".to_string()); }
-        if line.starts_with("a1 ") {
-            if !line.contains("OK") { return Err("giriş olmadı".to_string()); }
-            break;
-        }
-    }
+    login(lines, user, pass).await?;
     lines.write_all(b"a2 SELECT INBOX\r\n").await.map_err(|_| "seçim yazılamadı".to_string())?;
     let mut count = None;
     loop {
@@ -917,7 +1044,7 @@ async fn read_count<R: AsyncBufRead + Unpin + tokio::io::AsyncWrite>(lines: &mut
         }
     }
     let _ = lines.write_all(b"a3 LOGOUT\r\n").await;
-    count.ok_or("mektup sayısı yok".to_string())
+    count.ok_or_else(|| "mektup sayısı yok".into())
 }
 
 impl Session {

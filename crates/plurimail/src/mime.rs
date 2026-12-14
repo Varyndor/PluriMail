@@ -132,7 +132,7 @@ pub(crate) fn pack_bytes(raw: &[u8]) -> String {
     for (name, kind, data) in &letter.files {
         let escaped = escape_attribute(name);
         let kind = safe_media(kind);
-        files.push_str(&format!("<p class=\"ek\"><a download=\"{escaped}\" href=\"data:{kind};base64,{data}\" data-ek=\"{escaped}\">{}</a></p>", escape(name)));
+        files.push_str(&format!("<p class=\"ek\"><a download=\"{escaped}\" href=\"data:{kind};base64,{data}\" data-attachment=\"{escaped}\">{}</a></p>", escape(name)));
     }
     format!("{files}{}", display_text(&body, letter.html))
 }
@@ -203,7 +203,7 @@ fn read_piece(raw: &[u8], depth: usize) -> Letter {
     if disposition.split(';').next().is_some_and(|value| value.trim().eq_ignore_ascii_case("attachment"))
         || (name.is_some() && !media.starts_with("text/") && cid.is_empty())
     {
-        letter.files.push((name.unwrap_or_else(|| "ek".into()), media.into(), b64(&decode_transfer(&encoding, content))));
+        letter.files.push((name.unwrap_or_default(), media.into(), b64(&decode_transfer(&encoding, content))));
     } else if let Some(boundary) = parameter(&kind, "boundary") && media.starts_with("multipart/") {
         let pieces = sections(content, &boundary);
         let start = parameter(&kind, "start");
@@ -358,7 +358,11 @@ fn extended_value(value: &str) -> (&str, &str) {
 }
 
 pub(crate) fn charset(label: &str, data: &[u8]) -> String {
-    match encoding_rs::Encoding::for_label(label.trim().as_bytes()) {
+    let label = label.trim();
+    if label.eq_ignore_ascii_case("us-ascii") {
+        return String::from_utf8_lossy(data).into_owned();
+    }
+    match encoding_rs::Encoding::for_label(label.as_bytes()) {
         Some(encoding) => encoding.decode(data).0.into_owned(),
         None => String::from_utf8_lossy(data).into_owned(),
     }

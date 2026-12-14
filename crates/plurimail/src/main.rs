@@ -1,51 +1,59 @@
+#![cfg_attr(all(feature = "desktop", windows), windows_subsystem = "windows")]
 // Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
-
-#![cfg_attr(all(feature = "masaustu", windows), windows_subsystem = "windows")]
 
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-#[cfg(feature = "masaustu")]
-mod masaustu;
+use plurimail::locale::{Language, operator_language};
+
+#[cfg(feature = "desktop")]
+mod desktop;
 
 fn main() -> ExitCode {
-    #[cfg(feature = "masaustu")]
+    #[cfg(feature = "desktop")]
     if env::args_os().len() == 1 {
-        let result = if root_user() { Err("Uygulama root ile çalışmaz.".into()) } else { masaustu::run() };
+        let device = plurimail::locale::device_context();
+        let result = if root_user() {
+            let language = device.desktop(Default::default()).language();
+            Err((language, language.ui("desktop-root-user").into()))
+        } else {
+            desktop::run(device)
+        };
         return match result {
             Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("{error}");
+            Err((language, error)) => {
+                desktop::show_error(language, &error);
                 ExitCode::from(1)
             }
         };
     }
-    servis()
+    service_entry()
 }
 
 #[tokio::main]
-async fn servis() -> ExitCode {
+async fn service_entry() -> ExitCode {
+    let language = operator_language();
     let path = env::var_os("PLURIMAIL_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("plurimail.toml"));
 
     if !path.is_file() {
-        eprintln!("ayar dosyası yok: {}", path.display());
+        eprintln!("{}", language.ui_with("operator-config-missing", &[("path", &path.to_string_lossy())]));
         return ExitCode::from(1);
     }
 
     if root_user() {
-        eprintln!("servis root ile çalışmaz");
+        eprintln!("{}", language.ui("operator-root-user"));
         return ExitCode::from(1);
     }
 
-    if env::args().any(|arg| arg == "--yenile") {
-        return refresh(&path).await;
+    if env::args_os().any(|arg| arg == "--yenile" || arg == "--refresh") {
+        return refresh(&path, language).await;
     }
 
-    let config = match plurimail::config::load(&path) {
+    let config = match plurimail::config::load_in(&path, language) {
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(1);
@@ -58,15 +66,16 @@ async fn servis() -> ExitCode {
         let data = std::path::Path::new(&config.data_dir);
         let setup = plurimail::setup::Setup::open(&config.database_url, data);
         let result = match command.to_str() {
-            Some("--yedek") => {
+            Some("--yedek") | Some("--backup") => {
                 let root = env::var_os("PLURIMAIL_BACKUP").map(PathBuf::from).unwrap_or_else(|| data.join("backup"));
-                plurimail::backup::database(&setup, &root).await.map(|saved| println!("{}", saved.display()))
+                plurimail::backup::database_in(&setup, &root, language).await.map(|saved| println!("{}", saved.display()))
             }
-            Some("--yedekten-don") => match args.next() {
-                Some(source) => plurimail::backup::restore_database(&setup, std::path::Path::new(&source)).await,
-                None => Err("yedek dizini belirtilmedi".into()),
+            Some("--yedekten-don") | Some("--restore") => match args.next() {
+                Some(source) => plurimail::backup::restore_database_in(&setup, std::path::Path::new(&source), language)
+                    .await.map(|()| eprintln!("{}", language.ui("operator-restore-done"))),
+                None => Err(language.ui("operator-backup-path-missing").into()),
             },
-            _ => Err("komut tanınmadı".into()),
+            _ => Err(language.ui("operator-unknown-command").into()),
         };
         return match result {
             Ok(()) => ExitCode::SUCCESS,
@@ -74,7 +83,7 @@ async fn servis() -> ExitCode {
         };
     }
 
-    let limits = match plurimail::config::limits(&path) {
+    let limits = match plurimail::config::prepare_limits_in(&path, language) {
         Ok(limits) => limits,
         Err(error) => {
             eprintln!("{error}");
@@ -85,8 +94,8 @@ async fn servis() -> ExitCode {
         &config.database_url,
         std::path::Path::new(&config.data_dir),
     ));
-    let _calisma = match plurimail::calisma::baslat(Arc::clone(&setup), &path, limits).await {
-        Ok(calisma) => calisma,
+    let _runtime = match plurimail::runtime::start_in(Arc::clone(&setup), &path, limits, language).await {
+        Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(1);
@@ -109,8 +118,8 @@ async fn serve(config: &plurimail::config::Config, path: &std::path::Path, setup
     }
     ExitCode::SUCCESS
 }
-async fn refresh(path: &std::path::Path) -> ExitCode {
-    let config = match plurimail::config::load(path) {
+async fn refresh(path: &std::path::Path, language: Language) -> ExitCode {
+    let config = match plurimail::config::load_in(path, language) {
         Ok(config) => config,
         Err(error) => {
             eprintln!("{error}");
@@ -119,41 +128,56 @@ async fn refresh(path: &std::path::Path) -> ExitCode {
     };
     let pool = match plurimail::db::pool(&config.database_url).await {
         Ok(pool) => pool,
-        Err(error) => {
-            eprintln!("{error}");
+        Err(_) => {
+            eprintln!("{}", language.ui("operator-db-connect"));
             return ExitCode::from(1);
         }
     };
     let setup = plurimail::setup::Setup::open(&config.database_url, std::path::Path::new(&config.data_dir));
     let book = match setup.book_with(pool.clone()) {
         Ok(book) => book,
-        Err(error) => {
-            eprintln!("{error}");
+        Err(_) => {
+            eprintln!("{}", language.ui("operator-vault-invalid"));
             return ExitCode::from(1);
         }
     };
     let store = plurimail::mailbox::Box::from_pool(pool);
     for (address, _, _, _) in book.mailboxes().await.unwrap_or_default() {
         let Ok(Some(login)) = book.imap_login(&address).await else {
-            eprintln!("{address}: IMAP ayarları okunamadı");
+            eprintln!("{address}: {}", language.ui("operator-refresh-imap"));
             continue;
         };
-        match plurimail::engine::refresh_login_folder(&login, &store, &address, "INBOX").await {
-            Ok((headers, bodies)) => eprintln!("{address}: künye {headers}, gövde {bodies}"),
+        match plurimail::engine::refresh_login_folder(&login, &store, &address, "INBOX", language).await {
+            Ok((headers, bodies)) => refresh_result(language, &address, "INBOX", Ok((headers, bodies))),
             Err(error) => {
-                eprintln!("{address}: INBOX alınamadı: {error}");
+                refresh_result(language, &address, "INBOX", Err(error));
                 continue;
             }
         }
         if let Ok(folders) = book.folders(&address).await {
             for (name, _) in folders {
                 if name.eq_ignore_ascii_case("INBOX") { continue; }
-                match plurimail::engine::refresh_login_folder(&login, &store, &address, &name).await {
-                    Ok((headers, bodies)) => eprintln!("{address}: {name} künye {headers}, gövde {bodies}"),
-                    Err(error) => eprintln!("{address}: {name} alınamadı: {error}"),
+                match plurimail::engine::refresh_login_folder(&login, &store, &address, &name, language).await {
+                    Ok((headers, bodies)) => refresh_result(language, &address, &name, Ok((headers, bodies))),
+                    Err(error) => refresh_result(language, &address, &name, Err(error)),
                 }
             }
         }
     }
     ExitCode::SUCCESS
+}
+
+fn refresh_result(
+    language: Language,
+    address: &str,
+    folder: &str,
+    result: Result<(i64, u32), &str>,
+) {
+    let status = match result {
+        Ok((headers, bodies)) => language.ui_with("operator-refresh-ok", &[
+            ("headers", &headers.to_string()), ("bodies", &bodies.to_string())
+        ]),
+        Err(error) => language.ui_with("operator-refresh-failed", &[("error", error)]),
+    };
+    eprintln!("{address}: {folder} {status}");
 }

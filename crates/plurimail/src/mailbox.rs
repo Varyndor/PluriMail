@@ -8,6 +8,13 @@ use crate::accounts::USABLE_MAPPINGS;
 
 pub(crate) const SEARCH_DOCUMENT: &str = "(sender || E'\\n' || subject || E'\\n' || preview || E'\\n' || search_body)";
 
+fn sent_iso(column: &str) -> String {
+    format!(r#"case when extract(year from {column}) between 1 and 9999
+                     and extract(year from {column} at time zone 'UTC') between 1 and 9999
+                then to_char({column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+           end as sent_iso"#)
+}
+
 const VISIBLE_MAIL: &str = "
     with visible_mail as not materialized (
         select m.*,
@@ -28,7 +35,7 @@ const VISIBLE_MAIL: &str = "
     )";
 
 fn incoming_mail() -> String {
-    format!("exists (select 1 {USABLE_MAPPINGS} where a.address = v.account and f.path = v.visible_folder and lf.role = 'gelen')")
+    format!("exists (select 1 {USABLE_MAPPINGS} where a.address = v.account and f.path = v.visible_folder and lf.role = 'inbox')")
 }
 
 #[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,8 +52,15 @@ pub(crate) struct ReadLetter {
 
 pub(crate) enum ReadScope<'a> {
     Selected(&'a [ReadLetter]),
-    Folder { account: &'a str, local: &'a str },
+    Folder { account: &'a str, local_id: i64 },
     Inboxes,
+}
+
+/// Selects local folders either by their record name or account-local id.
+#[derive(Clone, Copy)]
+enum FolderKeys<'a> {
+    Names(&'a [&'a str]),
+    Ids(&'a [i64]),
 }
 
 pub(crate) struct ReadChange {
@@ -54,6 +68,39 @@ pub(crate) struct ReadChange {
     pub snapshot: String,
     pub accounts: Vec<String>,
     pub includes_open: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub(crate) enum BodyState {
+    Content,
+    TooLarge,
+    Unreadable,
+}
+
+impl BodyState {
+    pub(crate) const TOO_LARGE_HTML: &str = "<p>İleti gövdesi boyut sınırını aşıyor.</p>";
+    pub(crate) const UNREADABLE_HTML: &str = "<p>Bu iletinin okunabilir metin bölümü yok.</p>";
+
+    pub(crate) fn resolve(saved: Option<Self>, body: &str) -> Option<Self> {
+        saved.or_else(|| match body {
+            "" => None,
+            Self::TOO_LARGE_HTML => Some(Self::TooLarge),
+            Self::UNREADABLE_HTML => Some(Self::Unreadable),
+            _ => Some(Self::Content),
+        })
+    }
+
+    pub(crate) fn is_warning(self) -> bool {
+        matches!(self, Self::TooLarge | Self::Unreadable)
+    }
+
+    fn warning_sql(row: &str, too_large: usize) -> String {
+        let unreadable = too_large + 1;
+        format!("(case when {row}.body_state is null then {row}.body in (${too_large}, ${unreadable})
+                      else {row}.body_state in ('too_large', 'unreadable') end)")
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -65,9 +112,17 @@ pub struct LetterHead {
     pub recipients: String,
     pub copies: String,
     pub body: String,
+    body_state: Option<BodyState>,
     pub parts: Option<String>,
     pub load_images: bool,
     pub sent: String,
+    pub sent_iso: Option<String>,
+}
+
+impl LetterHead {
+    pub(crate) fn body_state(&self) -> Option<BodyState> {
+        BodyState::resolve(self.body_state, &self.body)
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -77,6 +132,7 @@ pub struct ListedLetter {
     pub sender: String,
     pub subject: String,
     pub sent: String,
+    pub sent_iso: Option<String>,
     pub flags: String,
     pub validity: i64,
     pub folder: String,
@@ -174,14 +230,19 @@ impl Box {
     }
 
     pub async fn prepare_search(&self) -> Result<usize, String> {
-        type Missing = (String, String, i64, i64, String, String);
+        type Missing = (String, String, i64, i64, String, String, Option<BodyState>);
         let missing: Vec<Missing> = sqlx::query_as(
-            "select account, folder, uidvalidity, uid, xmin::text, body from message_text
+            "select account, folder, uidvalidity, uid, xmin::text, body, body_state from message_text
              where ready and search_body is null order by account, folder, uidvalidity, uid limit 8",
         ).fetch_all(&self.pool).await.map_err(|_| "eski arama metni okunamadı".to_string())?;
         let count = missing.len();
-        let rows = tokio::task::spawn_blocking(move || missing.into_iter().map(|(account, folder, validity, uid, version, body)| {
-            (account, folder, validity, uid, version, crate::html::text_preview(&body))
+        let rows = tokio::task::spawn_blocking(move || missing.into_iter().map(|(account, folder, validity, uid, version, body, state)| {
+            let text = if BodyState::resolve(state, &body).is_some_and(BodyState::is_warning) {
+                String::new()
+            } else {
+                crate::html::text_preview(&body)
+            };
+            (account, folder, validity, uid, version, text)
         }).collect::<Vec<_>>()).await.map_err(|_| "arama metni hazırlanamadı".to_string())?;
         for (account, folder, validity, uid, version, text) in rows {
             sqlx::query("update message_text set search_body = $6 where account = $1 and folder = $2 and uidvalidity = $3
@@ -346,15 +407,44 @@ impl Box {
     }
 
     pub async fn ready_bodies(&self) -> Result<Vec<(String, String, i64, i64, String)>, String> {
-        let rows = sqlx::query_as("select account, folder, uidvalidity, uid, body from message_text where ready and body <> ''")
+        let rows: Vec<(String, String, i64, i64, String, Option<BodyState>)> = sqlx::query_as(
+            "select account, folder, uidvalidity, uid, body, body_state from message_text where ready and body <> ''",
+        )
             .fetch_all(&self.pool).await.map_err(|_| "gövde okunamadı".to_string())?;
-        Ok(rows)
+        Ok(rows.into_iter().filter_map(|(account, folder, validity, uid, body, state)| {
+            (BodyState::resolve(state, &body) == Some(BodyState::Content)).then_some((account, folder, validity, uid, body))
+        }).collect())
+    }
+
+    pub(crate) async fn move_ready_body(
+        &self, store: &crate::store::Store, row: &(String, String, i64, i64, String),
+    ) -> Result<bool, String> {
+        let (account, folder, validity, uid, body) = row;
+        let mut tx = self.pool.begin().await.map_err(|_| "gövde taşıma işlemi açılamadı".to_string())?;
+        let saved: Option<Option<BodyState>> = sqlx::query_scalar(
+            "select body_state from message_text where account = $1 and folder = $2 and uidvalidity = $3
+             and uid = $4 and ready and body = $5 for update",
+        ).bind(account).bind(folder).bind(validity).bind(uid).bind(body)
+            .fetch_optional(&mut *tx).await.map_err(|_| "gövde okunamadı".to_string())?;
+        if saved.and_then(|state| BodyState::resolve(state, body)) != Some(BodyState::Content) {
+            return Ok(false);
+        }
+        let moved = !store.move_bodies(std::slice::from_ref(row))?.is_empty();
+        if moved {
+            Self::clear_body_in(&mut *tx, account, folder, *validity, *uid).await?;
+        }
+        tx.commit().await.map_err(|_| "gövde taşıma işlemi tamamlanamadı".to_string())?;
+        Ok(moved)
     }
 
     pub async fn clear_body(&self, account: &str, folder: &str, validity: i64, uid: i64) -> Result<(), String> {
-        sqlx::query("update message_text set body = '' where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4")
+        Self::clear_body_in(&self.pool, account, folder, validity, uid).await
+    }
+
+    async fn clear_body_in<'e>(executor: impl sqlx::PgExecutor<'e>, account: &str, folder: &str, validity: i64, uid: i64) -> Result<(), String> {
+        sqlx::query("update message_text set body = '', body_state = null where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4")
             .bind(account).bind(folder).bind(validity).bind(uid)
-            .execute(&self.pool).await.map_err(|_| "gövde silinemedi".to_string())?;
+            .execute(executor).await.map_err(|_| "gövde silinemedi".to_string())?;
         Ok(())
     }
 
@@ -366,17 +456,20 @@ impl Box {
         uid: i64,
         text: &str,
     ) -> Result<u64, String> {
-        self.body_with_parts(account, folder, validity, uid, text, &[]).await
+        self.body_with_parts(account, folder, validity, uid, text, BodyState::Content, &[]).await
     }
 
-    pub(crate) async fn body_with_parts(&self, account: &str, folder: &str, validity: i64, uid: i64, text: &str, parts: &[crate::mime::RemotePart]) -> Result<u64, String> {
-        let plain = crate::html::text_preview(text);
+    pub(crate) async fn body_with_parts(
+        &self, account: &str, folder: &str, validity: i64, uid: i64,
+        text: &str, state: BodyState, parts: &[crate::mime::RemotePart],
+    ) -> Result<u64, String> {
+        let plain = if state.is_warning() { String::new() } else { crate::html::text_preview(text) };
         let preview: String = plain.chars().take(120).collect();
         let parts = if parts.is_empty() { None } else {
             Some(serde_json::to_string(parts).map_err(|_| "ileti bölümleri yazılamadı".to_string())?)
         };
         sqlx::query(
-            "update message_text set body = $5, preview = $6, ready = true, search_body = $7, mime_parts = $8::jsonb
+            "update message_text set body = $5, preview = $6, ready = true, search_body = $7, mime_parts = $8::jsonb, body_state = $9
              where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4",
         )
         .bind(account)
@@ -387,6 +480,7 @@ impl Box {
         .bind(preview)
         .bind(plain)
         .bind(parts)
+        .bind((!text.is_empty()).then_some(state))
         .execute(&self.pool)
         .await
         .map_err(|_| "gövde yazılamadı".to_string())
@@ -401,7 +495,7 @@ impl Box {
         uid: i64,
     ) -> Result<(), String> {
         sqlx::query(
-            "update message_text set body = '', ready = false
+            "update message_text set body = '', ready = false, body_state = null
              where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4",
         )
         .bind(account)
@@ -428,14 +522,17 @@ impl Box {
 
     pub async fn search(&self, account: &str, word: &str) -> Result<Vec<i64>, String> {
         let like = format!("%{}%", escape_like(word));
-        let rows: Vec<(i64,)> = sqlx::query_as(
-            "select uid from message_text
+        let warning = BodyState::warning_sql("m", 3);
+        let rows: Vec<(i64,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select uid from message_text m
              where account = $1 and ready and body <> ''
-               and body ilike $2 escape '\\'
-             order by uid",
-        )
+               and body ilike $2 escape '\\' and not {warning}
+              order by uid"
+        )))
         .bind(account)
         .bind(like)
+        .bind(BodyState::TOO_LARGE_HTML)
+        .bind(BodyState::UNREADABLE_HTML)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| "arama okunamadı".to_string())?;
@@ -532,8 +629,15 @@ impl Box {
     }
 
     pub async fn body_of(&self, account: &str, folder: &str, uid: i64) -> Result<Option<String>, String> {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "{VISIBLE_MAIL} select nullif(body, '') from visible_mail
+        Ok(self.visible_body(account, folder, uid).await?
+            .and_then(|(body, _)| (!body.is_empty()).then_some(body)))
+    }
+
+    pub(crate) async fn visible_body(
+        &self, account: &str, folder: &str, uid: i64,
+    ) -> Result<Option<(String, Option<BodyState>)>, String> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{VISIBLE_MAIL} select body, body_state from visible_mail
              where account = $1 and visible_folder = $2 and uid = $3
              order by visible_validity desc limit 1"
         )))
@@ -541,8 +645,14 @@ impl Box {
     }
 
     pub async fn body(&self, account: &str, folder: &str, validity: i64, uid: i64) -> Result<Option<String>, String> {
-        let found: Option<(String, bool)> = sqlx::query_as(
-            "select body, ready from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4",
+        Ok(self.stored_body(account, folder, validity, uid).await?.map(|(body, _)| body))
+    }
+
+    pub(crate) async fn stored_body(
+        &self, account: &str, folder: &str, validity: i64, uid: i64,
+    ) -> Result<Option<(String, Option<BodyState>)>, String> {
+        sqlx::query_as(
+            "select body, body_state from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4 and ready",
         )
         .bind(account)
         .bind(folder)
@@ -550,8 +660,7 @@ impl Box {
         .bind(uid)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|_| "gövde okunamadı".to_string())?;
-        Ok(found.and_then(|(body, ready)| if ready { Some(body) } else { None }))
+        .map_err(|_| "gövde okunamadı".to_string())
     }
 
     pub async fn preview(
@@ -583,14 +692,18 @@ impl Box {
     pub(crate) async fn matched_with_validity(&self, accounts: &[String], word: &str) -> Result<Vec<(String, String, i64, String, String, i64)>, String> {
         if accounts.is_empty() { return Ok(Vec::new()); }
         let like = format!("%{}%", escape_like(word));
+        let warning = BodyState::warning_sql("v", 3);
         let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{VISIBLE_MAIL} select account, visible_folder, uid, sender, subject, visible_validity
-             from visible_mail where account = any($1) and ready and body <> ''
-             and (sender ilike $2 escape '\\' or subject ilike $2 escape '\\' or preview ilike $2 escape '\\' or coalesce(search_body, body) ilike $2 escape '\\')
+             from visible_mail v where account = any($1) and ready and body <> ''
+             and (sender ilike $2 escape '\\' or subject ilike $2 escape '\\'
+                  or ((preview ilike $2 escape '\\' or coalesce(search_body, body) ilike $2 escape '\\') and not {warning}))
              order by uid desc"
         )))
         .bind(accounts)
         .bind(like)
+        .bind(BodyState::TOO_LARGE_HTML)
+        .bind(BodyState::UNREADABLE_HTML)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| "arama okunamadı".to_string())?;
@@ -675,8 +788,8 @@ impl Box {
         &self, scope: ReadScope<'_>, read: bool, confirmed: Option<&str>, open: Option<&ReadLetter>,
     ) -> Result<ReadChange, LocalEditError> {
         let selected = match &scope { ReadScope::Selected(letters) => Some(*letters), _ => None };
-        let (account, local) = match scope {
-            ReadScope::Folder { account, local } => (Some(account), Some(local)),
+        let (account, local_id) = match scope {
+            ReadScope::Folder { account, local_id } => (Some(account), Some(local_id)),
             _ => (None, None),
         };
         let applying = selected.is_some() || confirmed.is_some();
@@ -700,7 +813,7 @@ impl Box {
                 union all
                 select m.account, m.folder, m.uidvalidity, m.uid, m.flags {USABLE_MAPPINGS}
                 join message_text m on m.account = a.address and m.folder = f.path
-                where $1 is null and (($2::text is null and lf.role = 'gelen') or (a.address = $2 and lf.ad = $3))
+                where $1 is null and (($2::text is null and lf.role = 'inbox') or (a.address = $2 and lf.id = $3))
              ), matching as materialized (
                 select k.* from keys k left join mail_row r using (account, folder, uidvalidity, uid)
                 where k.uidvalidity > 0 and r.pending is distinct from 'drop'
@@ -739,7 +852,7 @@ impl Box {
         );
         let (count, matched, snapshot, edited, accounts, includes_open): (i64, i64, String, i64, Vec<String>, bool) =
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(selected.map(sqlx::types::Json)).bind(account).bind(local).bind(read).bind(confirmed)
+                .bind(selected.map(sqlx::types::Json)).bind(account).bind(local_id).bind(read).bind(confirmed)
                 .bind(open.map(sqlx::types::Json)).fetch_one(&mut *transaction).await?;
         if applying && (edited != count || selected.is_some_and(|letters| matched != letters.len() as i64)
             || confirmed.is_some_and(|value| value != snapshot))
@@ -788,7 +901,7 @@ impl Box {
     ) -> Result<(String, Vec<String>), LocalEditError> {
         let mut transaction = self.edit_account(account).await?;
         let trash: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "select f.path {USABLE_MAPPINGS} where a.address = $1 and lf.role = 'cop'"
+            "select f.path {USABLE_MAPPINGS} where a.address = $1 and lf.role = 'trash'"
         ))).bind(account).fetch_optional(&mut *transaction).await?;
         let trash = trash.ok_or(LocalEditError::Conflict)?;
         let in_trash = folder == trash;
@@ -802,14 +915,14 @@ impl Box {
     }
 
     pub(crate) async fn trash_folder_locally(
-        &self, account: &str, local: &str, confirmed: Option<&str>,
+        &self, account: &str, local_id: i64, confirmed: Option<&str>,
     ) -> Result<(i64, String), LocalEditError> {
         let mut transaction = self.edit_account(account).await?;
-        let targets: Vec<(String, String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select lf.ad, f.path, lf.role {USABLE_MAPPINGS} where a.address = $1 and (lf.ad = $2 or lf.role = 'cop')"
-        ))).bind(account).bind(local).fetch_all(&mut *transaction).await?;
-        let Some((_, folder, _)) = targets.iter().find(|(name, _, _)| name == local) else { return Err(LocalEditError::Conflict) };
-        let Some((_, trash, _)) = targets.iter().find(|(_, _, role)| role.as_deref() == Some("cop")) else { return Err(LocalEditError::Conflict) };
+        let targets: Vec<(i64, String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select lf.id, f.path, lf.role {USABLE_MAPPINGS} where a.address = $1 and (lf.id = $2 or lf.role = 'trash')"
+        ))).bind(account).bind(local_id).fetch_all(&mut *transaction).await?;
+        let Some((_, folder, _)) = targets.iter().find(|(id, _, _)| *id == local_id) else { return Err(LocalEditError::Conflict) };
+        let Some((_, trash, _)) = targets.iter().find(|(_, _, role)| role.as_deref() == Some("trash")) else { return Err(LocalEditError::Conflict) };
         if folder == trash { return Err(LocalEditError::Conflict); }
         let (count, snapshot, queued): (i64, String, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{VISIBLE_MAIL}, candidates as (
@@ -888,10 +1001,11 @@ impl Box {
     }
 
     pub(crate) async fn open_letter_at(&self, account: &str, folder: &str, uid: i64, validity: Option<i64>) -> Result<Option<LetterHead>, String> {
+        let iso = sent_iso("sent_at");
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
              "{VISIBLE_MAIL} select visible_validity as validity, sender, subject, flags, recipients, copies, body, load_images,
-              mime_parts::text as parts,
-             coalesce(to_char(sent_at, 'DD.MM.YYYY HH24:MI'), '') as sent
+              mime_parts::text as parts, body_state,
+             coalesce(to_char(sent_at, 'DD.MM.YYYY HH24:MI'), '') as sent, {iso}
               from visible_mail where account = $1 and visible_folder = $2 and uid = $3
                 and ($4::bigint is null or visible_validity = $4)
              order by visible_validity desc limit 1"
@@ -929,17 +1043,30 @@ impl Box {
     pub async fn list_local(
         &self, account: &str, yerel: &str, word: Option<&str>, order: &str, filter: &str, page: i64, size: i64,
     ) -> Result<ListedPage, String> {
-        self.list_paths(Some(account), &[yerel], true, word, order, filter, page, size).await
+        self.list_paths(Some(account), FolderKeys::Names(&[yerel]), true, word, order, filter, page, size).await
+    }
+
+    /// Lists one folder selected by its account-local record id.
+    pub(crate) async fn list_folder(
+        &self, account: &str, folder: i64, word: Option<&str>, order: &str, filter: &str, page: i64, size: i64,
+    ) -> Result<ListedPage, String> {
+        self.list_paths(Some(account), FolderKeys::Ids(&[folder]), true, word, order, filter, page, size).await
     }
 
     pub(crate) async fn list_scope(
         &self, account: Option<&str>, folder: &str, word: Option<&str>, order: &str, filter: &str, page: i64, size: i64,
     ) -> Result<ListedPage, String> {
-        self.list_paths(account, &[folder], false, word, order, filter, page, size).await
+        self.list_paths(account, FolderKeys::Names(&[folder]), false, word, order, filter, page, size).await
+    }
+
+    pub(crate) async fn list_inboxes(
+        &self, word: Option<&str>, order: &str, filter: &str, page: i64, size: i64,
+    ) -> Result<ListedPage, String> {
+        self.list_paths(None, FolderKeys::Ids(&[0]), false, word, order, filter, page, size).await
     }
 
     async fn list_paths(
-        &self, account: Option<&str>, paths: &[&str], local: bool, word: Option<&str>, order: &str, filter: &str, page: i64, size: i64,
+        &self, account: Option<&str>, keys: FolderKeys<'_>, local: bool, word: Option<&str>, order: &str, filter: &str, page: i64, size: i64,
     ) -> Result<ListedPage, String> {
         let like = word.map(|word| format!("%{}%", escape_like(word)));
         let sort = match order {
@@ -949,20 +1076,28 @@ impl Box {
         };
         let sort = if account.is_none() { format!("{sort}, account") } else { sort.to_owned() };
         let source = match account {
-            None => format!("{} and $1::text is null and cardinality($2::text[]) > 0", incoming_mail()),
+            None => {
+                let array = match keys { FolderKeys::Names(_) => "text", FolderKeys::Ids(_) => "bigint" };
+                format!("{} and $1::text is null and cardinality($2::{array}[]) > 0", incoming_mail())
+            }
+            Some(_) if local && matches!(keys, FolderKeys::Ids(_)) => format!("v.account = $1 and exists (select 1 {USABLE_MAPPINGS}
+                where a.address = v.account and f.path = v.visible_folder and lf.id = any($2::bigint[]))"),
             Some(_) if local => format!("v.account = $1 and exists (select 1 {USABLE_MAPPINGS}
                 where a.address = v.account and f.path = v.visible_folder and lf.ad = any($2::text[]))"),
             Some(_) => "v.account = $1 and v.visible_folder = any($2::text[])".to_string(),
         };
+        let columns = "account, uid, sender, subject, sent_at, flags, visible_validity, visible_folder, preview, folder as stored_folder, uidvalidity as stored_validity";
         let scope = if word.is_some() {
-            let base = format!("select account, uid, sender, subject, sent_at, flags, visible_validity, visible_folder, preview
+            let warning = BodyState::warning_sql("v", 7);
+            let base = format!("select {columns}
                         from visible_mail v where ({source}) and ready and body <> ''");
-            let headers = "sender ilike $3 escape '\\' or subject ilike $3 escape '\\' or preview ilike $3 escape '\\'";
+            let headers = "sender ilike $3 escape '\\' or subject ilike $3 escape '\\'";
+            let text = |body| format!("({headers} or ((preview ilike $3 escape '\\' or {body} ilike $3 escape '\\') and not {warning}))");
             format!("{base} and search_body is not null and {SEARCH_DOCUMENT} ilike $3 escape '\\'
-                            and ({headers} or search_body ilike $3 escape '\\')
-                     union all {base} and search_body is null and ({headers} or body ilike $3 escape '\\')")
+                            and {}
+                     union all {base} and search_body is null and {}", text("search_body"), text("body"))
         } else {
-            format!("select account, uid, sender, subject, sent_at, flags, visible_validity, visible_folder, preview, thread_id, references_header
+            format!("select {columns}, thread_id, references_header
                      from visible_mail v where ({source}) and $3::text is null")
         };
         let candidates = if word.is_some() { "select * from scope" } else {
@@ -974,6 +1109,8 @@ impl Box {
         let replies = if word.is_some() { "" } else {
             ", replies as materialized (select distinct account, thread_id from scope where thread_id <> '' and references_header <> '')"
         };
+        let iso = sent_iso("item.sent_at");
+        let warning = BodyState::warning_sql("m", 7);
         let sql = format!(
             "{VISIBLE_MAIL}, scope as materialized ({scope}){replies}, candidates as ({candidates}),
             filtered as materialized (
@@ -986,18 +1123,30 @@ impl Box {
                 select case when total = 0 then 0 else pages end as pages, greatest(1, least($5::bigint, pages)) as page from totals
             )
              select bounds.page, bounds.pages, item.account, item.uid, item.sender, item.subject,
-                   coalesce(to_char(item.sent_at, 'DD.MM.YYYY'), '') as sent,
-                   item.flags, item.visible_validity as validity, item.visible_folder as folder, item.preview
+                   coalesce(to_char(item.sent_at, 'DD.MM.YYYY'), '') as sent, {iso},
+                    item.flags, item.visible_validity as validity, item.visible_folder as folder,
+                    case when item.preview <> '' then
+                        case when (select {warning} from message_text m where m.account = item.account
+                                   and m.folder = item.stored_folder and m.uidvalidity = item.stored_validity and m.uid = item.uid)
+                             then '' else item.preview end
+                    else item.preview end as preview
             from bounds left join lateral (
                 select * from filtered order by {sort} limit $6 offset (bounds.page - 1) * $6
             ) item on true order by {sort}"
         );
-        let fetched = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(account).bind(paths).bind(like).bind(filter).bind(page).bind(size)
-            .fetch_all(&self.pool).await.map_err(|error| {
-                tracing::debug!(%error, "liste okunamadı");
-                "liste okunamadı".to_string()
-            })?;
+        let fetched = match keys {
+            FolderKeys::Names(paths) => sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(account).bind(paths).bind(like).bind(filter).bind(page).bind(size)
+                .bind(BodyState::TOO_LARGE_HTML).bind(BodyState::UNREADABLE_HTML)
+                .fetch_all(&self.pool).await,
+            FolderKeys::Ids(ids) => sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(account).bind(ids).bind(like).bind(filter).bind(page).bind(size)
+                .bind(BodyState::TOO_LARGE_HTML).bind(BodyState::UNREADABLE_HTML)
+                .fetch_all(&self.pool).await,
+        }.map_err(|error| {
+            tracing::debug!(%error, "liste okunamadı");
+            "liste okunamadı".to_string()
+        })?;
         let mut result = ListedPage { rows: Vec::with_capacity(fetched.len()), page: 1, pages: 0 };
         for row in fetched {
             result.page = row.get("page");
@@ -1005,6 +1154,7 @@ impl Box {
             if let Some(uid) = row.get::<Option<i64>, _>("uid") {
                 result.rows.push(ListedLetter {
                     account: row.get("account"), uid, sender: row.get("sender"), subject: row.get("subject"), sent: row.get("sent"),
+                    sent_iso: row.get("sent_iso"),
                     flags: row.get("flags"), validity: row.get("validity"), folder: row.get("folder"), preview: row.get("preview"),
                 });
             }
@@ -1071,18 +1221,36 @@ impl Box {
             if pending.as_deref() != Some(expected) { return Ok(()); }
         }
         if let Some((target_validity, target_uid)) = destination {
-            sqlx::query(
-                "insert into message_text
-                     (account, folder, uidvalidity, uid, sender, subject, preview, body, ready,
-                       recipients, copies, origin, sent_at, flags, message_id, references_header, thread_id, load_images, search_body, mime_parts)
-                 select account, $5, $6, $7, sender, subject, preview, body, ready,
-                         recipients, copies, folder, sent_at, flags, message_id, references_header, thread_id, load_images, search_body, mime_parts
-                 from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4
-                 on conflict (account, folder, uidvalidity, uid) do nothing",
-            )
-            .bind(account).bind(folder).bind(validity).bind(uid).bind(target).bind(target_validity).bind(target_uid)
-            .execute(&mut *transaction).await.map_err(|_| "hedef satırı yazılamadı".to_string())?;
+            Self::copy_move_target(&mut transaction, account, folder, validity, uid, target, target_validity, target_uid)
+                .await.map_err(|_| "hedef satırı yazılamadı".to_string())?;
         }
+        Self::delete_move_source(&mut transaction, account, folder, validity, uid)
+            .await.map_err(|_| "kaynak satırı silinemedi".to_string())?;
+        transaction.commit().await.map_err(|_| "taşıma kaydedilemedi".to_string())
+    }
+
+    async fn copy_move_target(
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: &str, folder: &str, validity: i64, uid: i64,
+        target: &str, target_validity: i64, target_uid: i64,
+    ) -> Result<u64, sqlx::Error> {
+        sqlx::query(
+            "insert into message_text
+                 (account, folder, uidvalidity, uid, sender, subject, preview, body, ready,
+                  recipients, copies, origin, sent_at, flags, message_id, references_header, thread_id, load_images, search_body,
+                  mime_parts, body_state)
+             select account, $5, $6, $7, sender, subject, preview, body, ready,
+                    recipients, copies, folder, sent_at, flags, message_id, references_header, thread_id, load_images, search_body,
+                    mime_parts, body_state
+             from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4 for update
+             on conflict (account, folder, uidvalidity, uid) do nothing",
+        )
+        .bind(account).bind(folder).bind(validity).bind(uid).bind(target).bind(target_validity).bind(target_uid)
+        .execute(&mut **transaction).await.map(|result| result.rows_affected())
+    }
+
+    async fn delete_move_source(
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: &str, folder: &str, validity: i64, uid: i64,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "with removed as (
                 delete from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4
@@ -1090,35 +1258,59 @@ impl Box {
              delete from mail_row where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4",
         )
         .bind(account).bind(folder).bind(validity).bind(uid)
-        .execute(&mut *transaction).await.map_err(|_| "kaynak satırı silinemedi".to_string())?;
-        transaction.commit().await.map_err(|_| "taşıma kaydedilemedi".to_string())
+        .execute(&mut **transaction).await.map(|_| ())
     }
 
     pub async fn move_uid(&self, account: &str, folder: &str, validity: i64, uid: i64, target: &str, target_validity: i64) -> Result<(), String> {
-        let taken: Option<i64> = sqlx::query_scalar("select uid from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4")
-            .bind(account).bind(target).bind(target_validity).bind(uid)
-            .fetch_optional(&self.pool).await.map_err(|_| "taşınamadı".to_string())?;
-        if taken.is_some() { return Err("taşınamadı".to_string()); }
-        let head = self.head(account, uid).await?.unwrap_or_default();
-    let kept: Option<(String, String, bool)> = sqlx::query_as("select preview, body, ready from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4")
-        .bind(account).bind(folder).bind(validity).bind(uid)
-        .fetch_optional(&self.pool).await.map_err(|_| "taşınamadı".to_string())?;
-    let (preview, body, ready) = kept.unwrap_or_default();
         let mut tx = self.pool.begin().await.map_err(|_| "taşınamadı".to_string())?;
-    sqlx::query(
-            "insert into message_text (account, folder, uidvalidity, uid, sender, subject, preview, body, ready, origin)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-             on conflict (account, folder, uidvalidity, uid) do update set sender = excluded.sender, subject = excluded.subject, preview = excluded.preview, body = excluded.body, ready = excluded.ready, origin = excluded.origin",
-        )
-        .bind(account).bind(target).bind(target_validity).bind(uid).bind(&head.0).bind(&head.1).bind(&preview).bind(&body).bind(ready).bind(folder)
-        .execute(&mut *tx).await.map_err(|_| "taşınamadı".to_string())?;
-        sqlx::query("delete from message_text where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4")
-            .bind(account).bind(folder).bind(validity).bind(uid)
-            .execute(&mut *tx).await.map_err(|_| "taşınamadı".to_string())?;
-        sqlx::query("delete from mail_row where account = $1 and folder = $2 and uidvalidity = $3 and uid = $4")
-            .bind(account).bind(folder).bind(validity).bind(uid)
-            .execute(&mut *tx).await.map_err(|_| "taşınamadı".to_string())?;
+        let copied = Self::copy_move_target(&mut tx, account, folder, validity, uid, target, target_validity, uid)
+            .await.map_err(|_| "taşınamadı".to_string())?;
+        if copied == 0 { return Err("taşınamadı".to_string()); }
+        Self::delete_move_source(&mut tx, account, folder, validity, uid)
+            .await.map_err(|_| "taşınamadı".to_string())?;
         tx.commit().await.map_err(|_| "taşınamadı".to_string())
+    }
+
+    pub async fn addresses(&self) -> Result<Vec<String>, String> {
+        let rows: Vec<(String,)> = sqlx::query_as("select address from account order by address")
+            .fetch_all(&self.pool).await.map_err(|_| "hesap okunamadı".to_string())?;
+        Ok(rows.into_iter().map(|row| row.0).collect())
+    }
+
+    pub async fn sweep_foreign(&self, kept: &[String]) -> Result<(), String> {
+        if kept.is_empty() { return Err("tutulan hesap yok".to_string()); }
+        let before = self.kept_count(kept).await?;
+        let mut tx = self.pool.begin().await.map_err(|_| "silme açılmadı".to_string())?;
+        for sql in [
+            "delete from message_text where account <> all($1)",
+            "delete from mail_row where account <> all($1)",
+            "delete from folder_mark where account <> all($1)",
+            "delete from outbound where account <> all($1)",
+            "delete from oauth_request where provider = 'test'",
+            "delete from oauth_account where provider = 'test'",
+        ] {
+            sqlx::query(sql).bind(kept).execute(&mut *tx).await.map_err(|_| "artık silinmedi".to_string())?;
+        }
+        let after = sqlx::query_scalar::<_, i64>("select count(*) from message_text where account = any($1)")
+            .bind(kept).fetch_one(&mut *tx).await.map_err(|_| "sayım olmadı".to_string())?;
+        if before != after {
+            tx.rollback().await.map_err(|_| "silme geri alınmadı".to_string())?;
+            return Err("tutulan satır değişti".to_string());
+        }
+        tx.commit().await.map_err(|_| "silme bitmedi".to_string())?;
+        Ok(())
+    }
+
+    async fn kept_count(&self, kept: &[String]) -> Result<i64, String> {
+        sqlx::query_scalar("select count(*) from message_text where account = any($1)")
+            .bind(kept).fetch_one(&self.pool).await.map_err(|_| "sayım olmadı".to_string())
+    }
+
+    pub async fn versions(&self) -> Result<i64, String> {
+        sqlx::query_scalar("select count(*) from schema_version where version = 0")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| "sürüm okunamadı".to_string())
     }
 
     pub async fn count(&self, account: &str, folder: &str, validity: i64) -> Result<i64, String> {

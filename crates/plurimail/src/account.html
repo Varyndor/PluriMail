@@ -1,0 +1,2400 @@
+<!doctype html>
+<!-- Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır. -->
+<html lang="{{lang}}" dir="{{dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PluriMail</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<style>
+:root {
+  --primary: #015df4;
+  --primary-hover: #0149c4;
+  --cyan: #01d3f5;
+  --ink: #172b45;
+  --ink-soft: #405873;
+  --muted: #546b84;
+  --app-bg: #e9f0f7;
+  --panel: #f1f5fa;
+  --paper: #fff;
+  --paper-soft: #f8fafd;
+  --subject-bg: #eaf2fc;
+  --selected: #e1eeff;
+  --hover: #eaf3ff;
+  --border: #c9d8e8;
+  --border-strong: #9eb9d5;
+  --logo-width: 14.5rem;
+  --logo-padding: 1rem;
+  --nav-min-width: calc(var(--logo-width) + var(--logo-padding) * 2);
+  --nav-size: max(var(--nav-min-width), var(--left, var(--nav-min-width)));
+  --list-width: var(--middle, clamp(26rem, 30vw, 34rem));
+  --list-gap: 1rem;
+  --handle-width: 5px;
+  --nav: linear-gradient(155deg, #0130ac, #015df4);
+  --radius-control: 11px;
+  --radius-card: 16px;
+  --radius-dialog: 18px;
+  --shadow-button: 0 3px 0 #0149c4, 0 7px 14px rgba(1, 93, 244, .18);
+  --shadow-dialog: 0 4px 0 rgba(1, 93, 244, .08), 0 24px 64px rgba(30, 65, 110, .22);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: var(--app-bg); font: 15.5px/1.55 Inter, "Segoe UI", system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; }
+button, summary { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); background: var(--paper-soft); box-shadow: none; }
+:focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 2px; box-shadow: 0 0 0 2px var(--cyan); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.button, summary, select {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  min-height: 2.5rem; padding: .45rem .75rem; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control); color: var(--ink); background: var(--paper);
+  font-size: .88rem; font-weight: 650; line-height: 1.25; text-decoration: none;
+}
+.button:hover:not(:disabled), summary:hover { background: var(--hover); border-color: var(--primary); }
+.button:active:not(:disabled) { transform: translateY(1px); }
+.button.primary { color: #fff; background: var(--primary); border-color: var(--primary-hover); box-shadow: var(--shadow-button); }
+.button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+.button.danger { color: #a62c24; border-color: #dca6a2; }
+.button.danger:hover:not(:disabled) { color: #8d231b; background: #fff0ef; border-color: #a62c24; }
+.button[aria-pressed="true"] { color: #0130ac; background: var(--selected); border-color: var(--primary); }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100vh; height: 100dvh; }
+.app-header { grid-row: 1; display: flex; align-items: stretch; border-bottom: 1px solid var(--border); background: var(--paper-soft); min-height: 4.25rem; z-index: 6; }
+.logo { display: flex; align-items: center; justify-content: space-between; gap: .65rem; flex: 0 0 var(--nav-size); background: #0130ac; padding: .55rem var(--logo-padding); }
+.logo a { display: block; flex: none; width: var(--logo-width); }
+.mark { display: block; width: 100%; height: auto; }
+.topbar { display: flex; align-items: center; gap: .8rem; justify-content: space-between; padding-block: .65rem; padding-inline: calc(var(--handle-width) + var(--list-gap)) 1.15rem; flex: 1; min-width: 0; }
+.list-tools { position: relative; display: flex; flex: 0 0 calc(var(--list-width) - 2 * var(--list-gap)); flex-wrap: wrap; min-width: 0; align-items: center; gap: .4rem; }
+.list-menus { display: flex; flex: none; gap: .4rem; margin-inline-start: auto; }
+.list-menus > details > summary { gap: .35rem; padding-inline: .5rem; font-size: .83rem; }
+.list-tools .menu { min-width: min(14rem, 100%); max-width: 100%; }
+.search { display: flex; align-items: center; flex: 1 1 var(--search-min, 0px); min-width: min(var(--search-min, 0px), 100%); gap: .4rem; padding: .2rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--paper); }
+.search:focus-within { border-color: var(--primary); }
+.search input { flex: 1; min-width: 0; background: transparent; color: var(--ink); border: 0; padding: .42rem .25rem; }
+.search input::placeholder, textarea::placeholder { color: var(--muted); }
+.search input::placeholder { font-size: .88rem; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search .button { min-height: 2rem; padding: .33rem .35rem; font-size: .81rem; }
+#search-clear { flex: none; width: 1.65rem; padding: 0; font-size: 1.15rem; }
+.header-tools { display: flex; align-items: center; min-width: 0; gap: .5rem; }
+.header-tools > a { flex: none; }
+.account-menu, .selection-menu { position: relative; }
+.account-menu { min-width: 0; }
+.account-menu > summary { max-width: 100%; }
+.selection-menu { flex: none; }
+.view-menu summary.filter-active { background: var(--selected); }
+.account-menu .account-name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.account-menu .account-short { display: none; }
+summary { list-style: none; white-space: nowrap; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "▾"; font-size: .82em; }
+.menu { position: absolute; top: calc(100% + .4rem); inset-inline-end: 0; z-index: 9; display: none; gap: .2rem; min-width: 14rem; width: max-content; max-width: calc(100vw - 2rem); padding: .45rem; background: var(--paper); border: 1px solid var(--border-strong); border-radius: var(--radius-control); box-shadow: var(--shadow-dialog); }
+details[open] > .menu { display: grid; }
+.menu form { margin: 0; }
+.menu .button { display: flex; width: 100%; text-align: start; justify-content: flex-start; border-color: transparent; }
+.folder-menu p { margin: 0; padding: .35rem .75rem; border-bottom: 1px solid var(--border); color: var(--ink-soft); overflow-wrap: anywhere; font-size: .83rem; font-weight: 650; }
+.mail-body { grid-row: 2; position: relative; display: grid; grid-template-columns: var(--nav-size) var(--handle-width) var(--list-width) var(--handle-width) minmax(0, 1fr); min-width: 0; min-height: 0; }
+.handle { min-width: 0; position: relative; cursor: col-resize; border: 0; padding: 0; background: var(--border); touch-action: none; border-radius: 0; }
+.handle:hover, .handle.grip, .handle:focus-visible { background: #7eade6; z-index: 2; }
+.nav-open, .nav-backdrop, .mobile-back, .mobile-compose { display: none; }
+#folder-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 1rem .8rem; color: #fff; background: var(--nav); }
+#folder-panel :focus-visible, .logo :focus-visible { outline-color: var(--cyan); box-shadow: 0 0 0 2px #0130ac; }
+#folder-panel a:focus-visible { outline-offset: -2px; }
+#compose-open { flex: none; width: 100%; margin-bottom: 1.3rem; color: #0130ac; background: #fff; border-color: #fff; box-shadow: var(--shadow-button); }
+#compose-open:hover:not(:disabled) { background: #e7f1ff; }
+#compose-open:disabled { box-shadow: none; color: var(--muted); }
+.nav-heading { flex: none; margin: 0 .62rem .4rem; font-size: .79rem; font-weight: 700; }
+.accounts, .folder-list {
+  min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .75) transparent;
+  list-style: none; margin: 0; padding: 0;
+}
+.nav-lists, .folders, .folder-group, .account-group { display: flex; flex-direction: column; }
+.nav-lists { flex: 1; min-height: 8rem; }
+.folders, .folder-group { flex: 1; min-height: 0; }
+.all-inboxes { flex: none; margin: 0; padding: 0; list-style: none; }
+.all-inboxes + .folder-group { margin-top: .75rem; padding-top: .7rem; border-top: 1px solid rgba(255, 255, 255, .3); }
+.account-group {
+  flex: none; max-height: 50%;
+  margin-top: .8rem; padding-top: .75rem; border-top: 1px solid rgba(255, 255, 255, .3);
+}
+.account-heading { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: 0 .62rem .4rem; }
+.account-heading .nav-heading { margin: 0; }
+#account-order-open { min-height: 2rem; padding: .25rem .55rem; font-size: .79rem; }
+.accounts a, .folders a { display: flex; gap: .6rem; align-items: center; min-height: 2.5rem; padding: .45rem .65rem; border: 1px solid transparent; border-radius: 9px; color: #fff; text-decoration: none; }
+.all-inboxes a { background: rgba(0, 22, 95, .16); font-weight: 700; }
+.accounts a:hover, .folders a:hover { background: rgba(0, 22, 95, .25); }
+.accounts a[aria-current="true"], .folders a[aria-current="true"] { background: rgba(0, 22, 95, .32); border-color: rgba(255,255,255,.45); box-shadow: inset 3px 0 var(--cyan); }
+.accounts a > span, .folders .folder-name { min-width: 0; flex: 1; }
+.accounts strong, .folders .folder-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.all-inboxes .folder-name { white-space: normal; overflow-wrap: anywhere; }
+.accounts strong { font-size: .88rem; }
+.accounts small { display: block; font-size: .75rem; }
+.dot { flex: none; width: .56rem; height: .56rem; border: 1px solid #fff; border-radius: 50%; background: transparent; }
+.dot:is([data-status="bagli"], [data-status="salt_alim"]) { background: var(--cyan); border-color: var(--cyan); }
+.folders a::before { content: ""; width: 16px; height: 16px; flex: none; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.folders a[data-role="inbox"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'><path d='M3 13l9-8 9 8'/><path d='M5 11v8h14v-8'/></svg>"); }
+.folders a[data-role="drafts"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20h4l10-10-4-4L4 16z'/><path d='M13 7l4 4'/></svg>"); }
+.folders a[data-role="archive"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'><rect x='3' y='4' width='18' height='5'/><path d='M5 9v10h14V9'/><path d='M10 13h4'/></svg>"); }
+.folders a[data-role="spam"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='8'/><path d='M6 6l12 12'/></svg>"); }
+.folders a[data-role="sent"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M22 2L11 13'/><path d='M22 2l-7 20-4-9-9-4z'/></svg>"); }
+.folders a[data-role="trash"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 7h16'/><path d='M9 7V5h6v2'/><path d='M6 7l1 13h10l1-13'/></svg>"); }
+.folders a[data-role="other"], .folders a[data-role="diger"] { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'><path d='M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/></svg>"); }
+.folders b { flex: none; padding: .08rem .42rem; border-radius: 6px; background: #fff; color: #0130ac; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.mail-list, .reading-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mail-list { background: var(--panel); }
+.reading-panel { background: var(--paper); }
+.list-title { padding: .9rem var(--list-gap) .7rem; background: var(--paper-soft); border-bottom: 1px solid var(--border); }
+.list-title h1 { margin: 0; font-size: 1.28rem; line-height: 1.2; overflow-wrap: anywhere; }
+.view-menu .menu { padding: .6rem; }
+.view-menu form { display: grid; gap: .55rem; }
+.view-menu form > label { display: grid; gap: .3rem; }
+.list-filters { display: grid; gap: .15rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.list-filters label { display: flex; align-items: center; gap: .5rem; min-height: 2.1rem; cursor: pointer; }
+.list-filters input { accent-color: var(--primary); }
+.list-data { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.selection-tools { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: .45rem; padding: .25rem var(--list-gap); border-top: 1px solid var(--border); font-size: .82rem; }
+.selection-tools label { display: inline-flex; min-height: 2rem; align-items: center; gap: .4rem; cursor: pointer; }
+.selection-tools input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--primary); cursor: pointer; }
+#selection-count { margin-inline-start: auto; color: var(--ink-soft); }
+#selection-count:empty { margin-inline-start: 0; }
+.selection-menu > summary { min-height: 2rem; padding: .25rem .45rem; font-size: inherit; }
+.selection-menu .menu { top: auto; bottom: calc(100% + .4rem); }
+ul[data-message-list] { flex: 1; min-height: 0; margin: 0; padding: .35rem .45rem; list-style: none; overflow: auto; }
+.mail-row { display: grid; grid-template-columns: 1.9rem minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--border); }
+.mail-row:has(a[data-read="0"]) { background: var(--paper-soft); }
+.mail-row:has(input:checked) { background: #deebfb; }
+.mail-row:has(a[aria-current="true"]) { border-radius: 8px; background: var(--selected); box-shadow: inset 3px 0 var(--primary); }
+.mail-row:has(a:hover) { border-radius: 8px; background: var(--hover); }
+.mail-row input { justify-self: center; width: 1rem; height: 1rem; accent-color: var(--primary); }
+.mail-row a {
+  min-width: 0; display: grid; grid-template-columns: .8rem minmax(0, 1fr) auto; gap: .08rem .38rem;
+  align-items: center; padding: .67rem .55rem .67rem .05rem; border-radius: 8px; color: var(--ink); text-decoration: none;
+}
+.mail-row .from, .mail-row .subject, .mail-row .preview, .mail-row .row-account { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-row .subject, .mail-row .preview, .mail-row .row-status, .mail-row .row-account { grid-column: 2 / -1; }
+.mail-row .subject { font-size: .92rem; font-weight: 600; }
+.mail-row .from { grid-column: 2; color: var(--ink-soft); font-size: .84rem; font-weight: 500; }
+.mail-row .when { grid-column: 3; font-size: .76rem; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.mail-row .preview, .mail-row .row-status { color: var(--muted); font-size: .78rem; font-weight: 400; }
+.mail-row .row-account { color: var(--ink-soft); font-size: .78rem; font-weight: 500; }
+.row-marker { position: relative; width: .75rem; height: 1rem; color: var(--primary-hover); }
+a[data-read="0"] .row-marker::before { content: ""; position: absolute; inset: .32rem auto auto .1rem; width: .42rem; height: .42rem; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px var(--selected); }
+a[data-starred="1"] .row-marker::after { content: "★"; position: absolute; top: -.18rem; font-size: .8rem; }
+a[data-read="0"][data-starred="1"] .row-marker::before { top: .9rem; width: .3rem; height: .3rem; }
+a[data-read="0"] .subject { color: #0130ac; font-weight: 750; }
+.pagination { display: flex; flex: none; align-items: center; justify-content: space-between; gap: .25rem; padding: .35rem var(--list-gap); font-size: .83rem; color: var(--ink-soft); }
+.pagination .button { min-height: 2.1rem; padding-inline: .45rem; font-size: .8rem; }
+.reading-tools { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .65rem 1rem; border-bottom: 1px solid var(--border); background: var(--paper-soft); z-index: 4; }
+.acts { display: flex; flex: 1; flex-wrap: wrap; gap: .45rem .85rem; min-width: 0; }
+.tool-group { display: flex; flex-wrap: wrap; gap: .4rem; max-width: 100%; }
+.reading-tools .button {
+  --tool-shadow: 0 1px 0 rgba(1, 48, 172, .12), 0 3px 6px rgba(35, 76, 125, .08);
+  box-shadow: var(--tool-shadow);
+}
+.reading-tools .primary { --tool-shadow: var(--shadow-button); }
+.reading-tools .button:active:not(:disabled) { --tool-shadow: 0 1px 2px rgba(35, 76, 125, .12); }
+.reading-tools .button:focus-visible { box-shadow: 0 0 0 2px var(--cyan), var(--tool-shadow); }
+.reading-tools .button:disabled { color: var(--muted); background: var(--paper-soft); border-color: var(--border); box-shadow: none; }
+.reading-panel > article { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 1.5rem clamp(1rem, 3vw, 2.6rem); background: var(--paper); }
+article .mail-subject { margin: -1.5rem calc(-1 * clamp(1rem, 3vw, 2.6rem)) 1.35rem; padding: 1.4rem clamp(1rem, 3vw, 2.6rem); background: var(--subject-bg); border-bottom: 1px solid var(--border); }
+article .mail-subject h1 { margin: 0 0 .6rem; font-size: clamp(1.45rem, 2.2vw, 1.8rem); line-height: 1.22; overflow-wrap: anywhere; }
+.message-meta { display: grid; gap: .15rem; margin: 0; color: var(--ink-soft); font-size: .88rem; }
+.message-meta > div { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
+.message-meta dt { font-weight: 700; }
+.message-meta dd { margin: 0; overflow-wrap: anywhere; }
+.image-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .65rem .8rem; margin: 0 0 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--paper-soft); color: var(--ink-soft); }
+.image-strip p { margin: 0; }
+.message { min-width: 0; overflow: auto; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.65; }
+.message.plain-message { max-width: 72ch; }
+.message img { max-width: 100% !important; height: auto !important; }
+.message pre { max-width: 100%; overflow: auto; white-space: pre-wrap; font: inherit; }
+.message blockquote { margin-inline: 0; padding-inline-start: .85rem; border-inline-start: 3px solid var(--border-strong); color: var(--ink-soft); }
+.message a, .empty a { color: #0149c4; }
+.attachments { display: grid; gap: .45rem; margin-top: .9rem; padding-top: .7rem; border-top: 1px solid var(--border); }
+.attachments > span { color: var(--ink-soft); font-size: .82rem; font-weight: 700; }
+.attachments ul { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.attachments li { max-width: 100%; }
+.attachments a { display: flex; align-items: center; gap: .5rem; min-height: 2.35rem; padding: .42rem .65rem; color: var(--ink); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--paper); font-size: .85rem; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; }
+.attachments a::before { content: ""; flex: none; width: .67rem; height: .86rem; border: 2px solid var(--primary); border-radius: 2px; }
+.attachments .attachment-download { margin-inline-start: .2rem; color: #0149c4; }
+.attachments a:hover { background: var(--hover); }
+.draft-edit { margin-top: .65rem; }
+.empty { padding: 1.7rem 1rem; color: var(--ink-soft); text-align: center; }
+.empty p { margin: 0 0 .65rem; }
+.reading-pending { align-self: stretch; padding: .6rem 1rem; color: var(--ink-soft); background: var(--subject-bg); border-bottom: 1px solid var(--border); }
+.notification {
+  position: fixed; inset-inline-end: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 3;
+  width: max-content; max-width: min(24rem, calc(100% - 2rem)); margin: 0; padding: .65rem .9rem;
+  color: #0130ac; background: #e1f7fc; border: 1px solid var(--border-strong); border-radius: var(--radius-control);
+  box-shadow: 0 4px 14px rgba(30, 65, 110, .18); font-size: .9rem; font-weight: 650;
+  overflow-wrap: anywhere; pointer-events: none;
+}
+.language-warning { inset-block-end: calc(4.5rem + env(safe-area-inset-bottom)); z-index: 8; }
+.notification:empty { padding: 0; border: 0; box-shadow: none; }
+.form-note:empty { display: none; }
+.notification.error, .form-note.error { color: #8d231b; background: #fff0ef; }
+.notification.error { border-color: #dca6a2; }
+dialog { width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); color: var(--ink); background: var(--paper); padding: 1.25rem 1.4rem; box-shadow: var(--shadow-dialog); overflow: auto; }
+dialog::backdrop { background: rgba(23, 43, 69, .42); }
+dialog h2 { margin: 0 0 .55rem; font-size: 1.28rem; }
+dialog p { margin: .35rem 0 .85rem; }
+dialog label { display: grid; gap: .25rem; min-width: 0; color: var(--ink-soft); font-size: .87rem; font-weight: 650; }
+dialog input:not([type=checkbox]), dialog textarea, dialog select { width: 100%; min-width: 0; padding: .5rem .65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font-weight: 400; }
+dialog [aria-invalid="true"] { border-color: #a62c24 !important; }
+.dialog-tools { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
+#mail-confirm :is(h2, p) { overflow-wrap: anywhere; }
+#mail-confirm-scope { color: var(--ink-soft); font-size: .9rem; font-weight: 650; }
+.account-order-list { display: grid; gap: .3rem; max-height: 45dvh; overflow: auto; list-style: none; margin: 0; padding: .25rem; }
+.account-order-list li { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto auto; align-items: center; gap: .35rem; padding: .3rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper-soft); }
+.account-order-list [data-drop="once"] { box-shadow: inset 0 2px var(--primary); }
+.account-order-list [data-drop="sonra"] { box-shadow: inset 0 -2px var(--primary); }
+.account-order-list .button { padding-inline: .65rem; }
+.account-order-address { overflow-wrap: anywhere; }
+.account-order-handle { cursor: grab; color: var(--muted); text-align: center; user-select: none; }
+#account-order-error { color: #a62c24; }
+.form-note { padding: .6rem .7rem; background: #e1f7fc; border-radius: 8px; color: #0130ac; }
+.account-form { display: grid; gap: .7rem; }
+.account-form[hidden] { display: none; }
+.account-form + .account-form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: .65rem; align-items: end; }
+.detail summary { width: fit-content; margin: .2rem 0; }
+.detail-fields { display: grid; gap: .7rem; padding-top: .55rem; }
+.account-form .receive-only { display: flex; align-items: center; gap: .45rem; }
+.smtp-settings { display: grid; min-width: 0; gap: .7rem; margin: 0; padding: .65rem .75rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.smtp-settings legend { padding: 0 .25rem; color: var(--ink-soft); font-weight: 650; }
+dialog#compose-dialog { --compose-gap: .75rem; position: fixed; inset: var(--compose-inset); margin: 0; width: auto; height: auto; max-width: none; max-height: none; padding: 0; overflow: hidden; }
+#compose-dialog form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+#compose-dialog header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem; padding: .8rem 1rem; background: var(--subject-bg); border-bottom: 1px solid var(--border); }
+#compose-dialog header h2, #compose-dialog menu { margin: 0; }
+#compose-dialog header .note { font-size: .82rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+#compose-dialog .compose-content { display: flex; flex-direction: column; gap: .7rem; overflow: auto; padding: .9rem 1rem; }
+#compose-dialog .compose-recipients { display: grid; gap: .4rem; }
+#compose-dialog .compose-sender-note { margin: 0 0 .1rem; color: var(--ink-soft); font-size: .84rem; overflow-wrap: anywhere; }
+#compose-dialog .compose-sender-note:empty { display: none; }
+#compose-dialog .field { display: grid; grid-template-columns: 4.7rem minmax(0, 1fr); gap: .45rem; align-items: center; }
+#compose-dialog .message-area { display: flex; flex-direction: column; flex: 1 0 13rem; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-control); }
+#compose-dialog .message-area:focus-within { border-color: var(--primary); }
+#compose-dialog .compose-format { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .7rem; padding: .45rem .65rem; border-bottom: 1px solid var(--border); background: var(--paper-soft); }
+#compose-dialog .compose-format > label { display: flex; align-items: center; gap: .4rem; }
+#compose-dialog .compose-format select { width: auto; padding-block: .3rem; }
+#compose-dialog .compose-tools { display: flex; flex-wrap: wrap; gap: .25rem; }
+#compose-dialog .compose-tools[hidden] { display: none; }
+#compose-dialog .compose-tools button { min-width: 2rem; padding: .28rem .45rem; font-size: .84rem; }
+#compose-dialog .compose-tools button[aria-pressed="true"] { border-color: var(--primary); background: var(--selected); }
+#compose-dialog .compose-link { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .5rem .65rem; border-bottom: 1px solid var(--border); }
+#compose-dialog .compose-link[hidden] { display: none; }
+#compose-dialog .compose-link label { flex: 1 1 14rem; }
+#compose-dialog .compose-editor { flex: 1; min-height: 9rem; width: 100%; padding: .75rem .85rem; border: 0; border-radius: 0 0 var(--radius-control) var(--radius-control); resize: none; line-height: 1.6; color: var(--ink); background: var(--paper); overflow-wrap: anywhere; }
+#compose-dialog .compose-editor[hidden] { display: none; }
+#compose-dialog .compose-editor:focus-visible { outline-offset: -2px; }
+#compose-dialog .compose-editor[contenteditable]:empty::before { color: var(--muted); content: attr(data-placeholder); pointer-events: none; }
+#compose-dialog .compose-editor img, #compose-dialog .compose-quote img { max-width: 100%; }
+#compose-dialog .compose-quote { padding: .55rem .7rem; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--ink-soft); background: var(--paper-soft); overflow-wrap: anywhere; }
+#compose-dialog .compose-quote .message { max-height: 12rem; margin-top: .55rem; }
+#compose-dialog .compose-quote summary { cursor: pointer; }
+#compose-dialog .selection { display: flex; align-items: center; gap: .4rem; }
+#compose-dialog .compose-attachments { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+#compose-dialog .compose-attachments:empty { display: none; }
+#compose-dialog .compose-attachments li { display: flex; align-items: center; gap: .4rem; max-width: 100%; padding: .2rem .3rem .2rem .55rem; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: .85rem; overflow-wrap: anywhere; }
+#compose-dialog .compose-attachments button { flex: none; padding: .15rem .4rem; }
+#compose-dialog menu { display: flex; flex-wrap: wrap; gap: .45rem; padding: .65rem 1rem; border-top: 1px solid var(--border); background: var(--paper-soft); }
+#compose-dialog .form-note { margin: 0; border-radius: 0; }
+#compose-dialog .form-note:empty { display: none; }
+@media (max-width: 1199px) {
+  .shell { --list-width: max(26rem, 35vw); --handle-width: 0px; }
+  .app-header { flex-direction: column; }
+  .logo { flex: 0 1 auto; }
+  .mail-body { grid-template-columns: var(--list-width) minmax(0, 1fr); }
+  .handle { display: none; }
+  .nav-open { display: inline-flex; }
+  #folder-panel { display: none; position: absolute; inset-block: 0; inset-inline-start: 0; width: min(18rem, 90vw); z-index: 8; box-shadow: var(--shadow-dialog); }
+  .shell[data-navigation="true"] #folder-panel { display: flex; }
+  .shell[data-navigation="true"] .nav-backdrop { display: block; position: absolute; inset: 0; border: 0; z-index: 7; background: rgba(23,43,69,.36); }
+}
+@media (max-width: 760px) {
+  .shell { --list-width: 100%; }
+  .notification { inset-inline: 1rem; width: auto; max-width: none; }
+  .logo { --logo-width: clamp(8rem, 43vw, 11.25rem); padding: .48rem .75rem; }
+  .mobile-compose { display: inline-flex; }
+  .topbar { flex-wrap: wrap; justify-content: flex-end; padding: .5rem var(--list-gap); gap: .45rem; }
+  .list-tools { flex: 0 0 100%; }
+  .header-tools { gap: .35rem; }
+  .header-tools > a, .topbar .account-menu > summary { padding-inline: .5rem; }
+  .account-menu .account-name { display: none; }
+  .account-menu .account-short { display: inline; }
+  .mail-body { grid-template-columns: minmax(0, 1fr); }
+  .list-menus > details > summary { padding-inline: .4rem; font-size: .8rem; }
+  .shell[data-panel="list"] .reading-panel, .shell[data-panel="reading"] .mail-list { display: none; }
+  .mobile-back { display: inline-flex; }
+  .reading-tools { padding: .5rem .65rem; }
+  .reading-tools .acts { flex-basis: 100%; }
+  .button, summary, select { min-height: 2.7rem; }
+  .list-filters label, .selection-tools label, .selection-menu > summary, .selection-menu .button { min-height: 2.55rem; }
+  .search .button { min-height: 2.45rem; }
+  .search input::placeholder { font-size: .83rem; }
+  dialog#compose-dialog { --compose-gap: .5rem; }
+  #compose-dialog menu { padding-bottom: max(.65rem, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="shell" data-panel="list">
+<header class="app-header">
+  <div class="logo">
+    <a href="/" aria-label="{{ui-mailbox}}"><img class="mark" src="/logo.png" alt="PluriMail"></a>
+    <button class="button nav-open" id="nav-open" type="button" aria-controls="folder-panel" aria-expanded="false">{{ui-folders}}</button>
+    <button class="button mobile-compose" type="button" data-compose aria-label="{{web-new-message}}">{{ui-compose-short}}</button>
+  </div>
+  <div class="topbar">
+    <div class="list-tools">
+      <form class="search" role="search" method="get" action="/">
+        <input type="hidden" name="hesap" value="{{selected}}">
+        <input type="hidden" name="folder_id" value="{{selected-folder-id}}"{{folder-id-disabled}}>
+        <input type="hidden" name="gorunum" disabled>
+        <label for="mail-search" class="sr-only">{{web-search-account}}</label>
+        <input type="search" id="mail-search" name="ara" dir="auto" value="{{search}}" placeholder="{{ui-search-placeholder}}">
+        <button class="button" id="search-clear" type="button" aria-label="{{ui-clear-search}}" title="{{ui-clear-search}}" hidden>×</button>
+        <button class="button" type="submit">{{ui-search}}</button>
+      </form>
+      <div class="list-menus">
+        <details class="view-menu">
+          <summary>{{ui-view}}</summary>
+          <div class="menu">
+            <form id="list-view">
+              <fieldset class="list-filters">
+                <legend class="sr-only">{{ui-filter-messages}}</legend>
+                <label><input type="radio" name="suz" value=""{{filter-all}}>{{ui-all}}</label>
+                <label><input type="radio" name="suz" value="okunmamis"{{filter-unread}}>{{ui-unread}}</label>
+                <label><input type="radio" name="suz" value="yildiz"{{filter-starred}}>{{ui-starred}}</label>
+              </fieldset>
+              <label>{{ui-sort}}<select name="sirala"><option value="tarih">{{ui-newest}}</option><option value="kimden">{{ui-sort-sender}}</option><option value="konu">{{ui-sort-subject}}</option></select></label>
+            </form>
+          </div>
+        </details>
+        <details class="folder-menu" hidden>
+          <summary id="folder-actions-open">{{ui-folder-actions}}</summary>
+          <div class="menu" id="folder-actions" role="group" aria-labelledby="folder-action-scope">
+            <p id="folder-action-scope"></p>
+            <button class="button" type="button" data-action="klasor-okundu">{{web-mark-all-read}}</button>
+            <button class="button" type="button" data-action="klasor-okunmadi">{{web-mark-all-unread}}</button>
+            <button class="button danger" type="button" data-action="tumunu-sil" disabled>{{web-trash-all}}</button>
+            <button class="button danger" type="button" data-action="bosalt" hidden>{{web-empty-trash}}</button>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div class="header-tools">
+      <a class="button" href="/ayar">{{ui-settings}}</a>
+      <details class="account-menu">
+        <summary><span class="account-name">{{selected}}</span><span class="account-short">{{ui-account}}</span></summary>
+        <div class="menu">
+          <button class="button" id="add-open" data-add-account type="button">{{ui-add-account}}</button>
+          <button class="button" id="shortcuts-open" type="button">{{ui-keyboard-shortcuts}}</button>
+          <button class="button danger" id="delete-open" type="button">{{ui-remove-account}}</button>
+          <form method="post" action="/cikis"><button class="button sign-out" type="submit">{{sign-out}}</button></form>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>
+<main class="mail-body">
+  <nav id="folder-panel" aria-label="{{ui-folder-navigation}}">
+    <button class="button" id="compose-open" type="button">{{ui-compose-sidebar}}</button>
+    <div class="nav-lists">
+      <div class="folders">{{folders}}</div>
+      <div class="account-group">
+        <div class="account-heading">
+          <h2 id="accounts-heading" class="nav-heading">{{ui-accounts}}</h2>
+          <button class="button" id="account-order-open" type="button" aria-haspopup="dialog"{{account-order-hidden}}>{{ui-reorder}}</button>
+        </div>
+        <ul class="accounts" aria-labelledby="accounts-heading" data-default-account="{{default-account}}">{{accounts}}</ul>
+      </div>
+    </div>
+  </nav>
+  <button type="button" class="nav-backdrop" tabindex="-1" aria-label="{{ui-close-folders}}"></button>
+  <button type="button" class="handle" data-split="left" aria-label="{{ui-resize-navigation}}"></button>
+  <section class="mail-list" aria-labelledby="list-heading">
+    <header class="list-title pane mail-subject">
+      <h1 id="list-heading" tabindex="-1">{{mailbox-heading}}</h1>
+    </header>
+    {{messages}}
+    <div class="selection-tools" hidden>
+      <label><input id="select-page" type="checkbox" disabled>{{ui-select-page}}</label>
+      <span id="selection-count" role="status"></span>
+      <details class="selection-menu" hidden>
+        <summary>{{ui-actions}}</summary>
+        <div class="menu">
+          <button class="button" type="button" data-action="secim-okundu">{{web-mark-read}}</button>
+          <button class="button" type="button" data-action="secim-okunmadi">{{web-mark-unread}}</button>
+          <button class="button danger" type="button" data-action="secilen" disabled>{{web-trash-selected}}</button>
+        </div>
+      </details>
+    </div>
+  </section>
+  <button type="button" class="handle" data-split="middle" aria-label="{{ui-resize-list}}"></button>
+  <section class="reading-panel" aria-label="{{ui-reading-panel}}">
+    <div class="reading-tools">
+      <button class="button mobile-back" id="back-to-list" type="button">{{ui-back-to-list}}</button>
+      <div class="acts" role="group" aria-label="{{ui-message-actions}}">
+        <div class="tool-group" role="group" aria-label="{{ui-reply-forward}}">
+          <button class="button primary reply" type="button" onclick="reply()">{{web-reply}}</button>
+          <button class="button reply" type="button" onclick="replyAll()">{{web-reply-all}}</button>
+          <button class="button forward" type="button" onclick="forward()">{{web-forward}}</button>
+        </div>
+        <div class="tool-group" role="group" aria-label="{{ui-message-state}}">
+          <button class="button" type="button" data-action="yildiz" aria-label="{{web-star}}" aria-pressed="false">{{web-star-button}}</button>
+          <button class="button" id="read-button" type="button" data-action="okundu">{{web-mark-read}}</button>
+        </div>
+        <div class="tool-group" role="group" aria-label="{{ui-folder-actions}}">
+          <button class="button" type="button" data-action="arsiv">{{ui-archive}}</button>
+          <button class="button" type="button" data-action="gereksiz" aria-label="{{ui-mark-spam}}">{{ui-spam}}</button>
+          <button class="button" type="button" data-action="geri"{{trash-hidden}}>{{web-restore}}</button>
+          <button class="button danger" type="button" data-action="sil">{{web-trash}}</button>
+        </div>
+      </div>
+    </div>
+    <div class="reading-pending" role="status" hidden>{{ui-opening-message}}</div>
+    <article data-message-content aria-label="{{web-reading}}">{{reading}}</article>
+  </section>
+</main>
+</div>
+<p class="notification" role="status" aria-atomic="true" data-priority="{{notice-priority}}">{{notice}}</p>
+<p class="notification language-warning" role="status" id="language-warning" hidden></p>
+<dialog id="mail-confirm" aria-labelledby="mail-confirm-heading" aria-describedby="mail-confirm-scope mail-confirm-text">
+  <h2 id="mail-confirm-heading"></h2>
+  <p id="mail-confirm-scope" hidden></p>
+  <p id="mail-confirm-text"></p>
+  <form method="dialog" class="dialog-tools">
+    <button class="button" type="submit" value="vazgec" autofocus>{{web-cancel}}</button>
+    <button class="button" type="submit" value="uygula" id="mail-confirm-button"></button>
+  </form>
+</dialog>
+<dialog id="delete-dialog" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ui-remove-account-title}}</h2>
+  <p class="question" data-account-delete-warning>{{account-delete-warning}}</p>
+  <form method="post" action="/hesap-sil">
+    <input type="hidden" name="adres" value="{{selected}}">
+    <div class="dialog-tools">
+      <button class="button" type="button" data-close autofocus>{{web-cancel}}</button>
+      <button class="button danger" type="submit">{{ui-remove-account}}</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="account-order" aria-labelledby="account-order-heading">
+  <h2 id="account-order-heading">{{ui-reorder-accounts}}</h2>
+  <p>{{ui-reorder-help}}</p>
+  <form>
+    <ol class="account-order-list" aria-label="{{ui-account-order}}"></ol>
+    <p class="sr-only" role="status"></p>
+    <p id="account-order-error" role="alert" hidden></p>
+    <div class="dialog-tools">
+      <button class="button primary" type="submit" disabled>{{ui-save}}</button>
+      <button class="button" type="button" data-cancel>{{web-cancel}}</button>
+    </div>
+  </form>
+  <template>
+    <li>
+      <span class="account-order-handle" draggable="true" aria-hidden="true">⠿</span>
+      <span class="account-order-address"></span>
+      <button class="button" type="button" data-move="yukari">↑</button>
+      <button class="button" type="button" data-move="asagi">↓</button>
+    </li>
+  </template>
+</dialog>
+<dialog id="add-dialog" aria-labelledby="add-heading"{{account-open}}>
+  <h2 id="add-heading">{{ui-add-account}}</h2>
+  <form class="account-form" method="post" action="/bul#add-dialog">
+    <label>{{web-email-address}}<input type="email" name="adres" value="{{address}}" autocomplete="email" required autofocus></label>
+    <button class="button" type="submit">{{ui-find-servers}}</button>
+    <details class="detail">
+      <summary>{{ui-select-provider}}</summary>
+      <div class="dialog-tools">
+        <button class="button" type="submit" formaction="/oauth/baslat" name="saglayici" value="microsoft">Microsoft 365</button>
+        <button class="button" type="submit" formaction="/oauth/baslat" name="saglayici" value="google">Google Workspace</button>
+        <button class="button" type="submit" formaction="/oauth/baslat" name="saglayici" value="yandex">Yandex 360</button>
+      </div>
+    </details>
+  </form>
+  <p class="form-note {{account-note-class}}" id="account-note" role="status">{{account-note}}</p>
+  {{account-help}}
+  {{oauth-account}}
+  <form class="account-form" method="post" action="/hesap#add-dialog"{{password-form-hidden}}>
+    <input type="hidden" name="adres" value="{{address}}">
+    <label>{{ui-mail-app-password}}<input type="password" name="parola" autocomplete="new-password" aria-describedby="account-note" required></label>
+    <details class="detail" id="server-fields"{{server-open}}>
+      <summary>{{ui-advanced-servers}}</summary>
+      <div class="detail-fields">
+        <label>{{ui-imap-user}}<input name="kullanici" value="{{imap-user}}" autocomplete="off" required></label>
+        <div class="form-row">
+          <label>{{ui-incoming-server}}<input name="imap" value="{{imap-server}}" autocomplete="off" required></label>
+          <label>{{ui-port}}<input name="imap_port" value="{{imap-port}}" inputmode="numeric" required></label>
+        </div>
+        <label>{{web-imap-security}}<select name="imap_guvenlik">{{imap-security}}</select></label>
+        <label class="receive-only"><input name="salt_alim" type="checkbox" value="1"{{receive-only-checked}}>{{web-receive-only}}</label>
+        <fieldset class="smtp-settings" id="smtp-settings"{{smtp-attrs}}>
+          <legend>{{web-outgoing-mail}}</legend>
+          <div class="form-row">
+            <label>{{ui-outgoing-server}}<input name="smtp" value="{{smtp-server}}" autocomplete="off" required></label>
+            <label>{{ui-port}}<input name="smtp_port" value="{{smtp-port}}" inputmode="numeric" required></label>
+          </div>
+          <label>{{web-smtp-security}}<select name="smtp_guvenlik">{{smtp-security}}</select></label>
+          <label>{{web-smtp-user}}<input name="smtp_kullanici" value="{{smtp-user}}" autocomplete="off" placeholder="{{web-use-imap-user}}"></label>
+          <label>{{web-smtp-password}}<input type="password" name="smtp_parola" autocomplete="new-password" placeholder="{{web-use-imap-password}}"></label>
+        </fieldset>
+      </div>
+    </details>
+    <div class="dialog-tools">
+      <button class="button primary" type="submit">{{web-connect-account}}</button>
+      <button class="button" type="button" data-close>{{web-cancel}}</button>
+    </div>
+  </form>
+</dialog>
+<template id="sending-addresses">{{sending-addresses}}</template>
+<dialog id="compose-dialog" aria-labelledby="compose-heading">
+  <form method="post" action="/gonder" enctype="multipart/form-data">
+    <header><h2 id="compose-heading">{{web-new-message}}</h2><span class="note">{{selected}}</span></header>
+    <div class="compose-content">
+      <input type="hidden" name="hesap" value="{{selected}}">
+      <input type="hidden" name="yanit" value="">
+      <input type="hidden" name="yanit_klasor" value="">
+      <input type="hidden" name="yanit_gecerlilik" value="">
+      <div class="compose-recipients">
+        <label class="field">{{ui-from}}<select name="kimden" aria-describedby="compose-sender-note" required></select></label>
+        <p id="compose-sender-note" class="compose-sender-note" role="status"></p>
+        <label class="field">{{ui-to}}<input name="kime" autocomplete="off" autofocus></label>
+        <label class="field">{{ui-subject}}<input name="konu" dir="auto"></label>
+      </div>
+      <details class="detail" id="compose-options">
+        <summary>{{ui-message-options}}</summary>
+        <div class="detail-fields">
+          <label class="field">{{ui-cc}}<input name="kopya"></label>
+          <label class="field">{{ui-bcc}}<input name="gizli"></label>
+          <label>{{ui-signature}}<textarea name="imza" rows="2"></textarea></label>
+          <label class="selection"><input type="checkbox" name="bildirim" value="1">{{ui-request-receipt}}</label>
+        </div>
+      </details>
+      <div class="message-area">
+        <div class="compose-format">
+          <label>{{ui-format}}<select name="bicim"><option value="html">{{ui-rich-text}}</option><option value="duz">{{ui-plain-text}}</option></select></label>
+          <div class="compose-tools" role="group" aria-label="{{ui-format-text}}">
+            <button class="button" type="button" data-format="bold" aria-label="{{ui-bold}}" aria-pressed="false"><b>{{ui-bold-symbol}}</b></button>
+            <button class="button" type="button" data-format="italic" aria-label="{{ui-italic}}" aria-pressed="false"><i>{{ui-italic-symbol}}</i></button>
+            <button class="button" type="button" data-format="underline" aria-label="{{ui-underline}}" aria-pressed="false"><u>{{ui-underline-symbol}}</u></button>
+            <button class="button" type="button" data-format="insertUnorderedList" aria-label="{{ui-bulleted-list}}" aria-pressed="false">{{ui-list}}</button>
+            <button class="button" type="button" data-format="createLink">{{ui-link}}</button>
+          </div>
+        </div>
+        <div class="compose-link" hidden>
+          <label class="field">{{ui-link}}<input type="url" placeholder="https://" disabled></label>
+          <button class="button" type="button" data-connect>{{ui-insert}}</button>
+          <button class="button" type="button" data-disconnect>{{web-cancel}}</button>
+        </div>
+        <div id="compose-html" class="compose-editor" contenteditable="true" dir="auto" role="textbox" aria-label="{{ui-message-text}}" aria-multiline="true" data-placeholder="{{ui-write-message}}"></div>
+        <textarea class="compose-editor" name="govde" dir="auto" aria-label="{{ui-message-text}}" placeholder="{{ui-write-message}}" hidden></textarea>
+      </div>
+      <details class="compose-quote" hidden>
+        <summary>{{ui-original-message}}</summary>
+        <div class="message"></div>
+      </details>
+      <ul class="compose-attachments" aria-label="{{ui-files-to-attach}}"></ul>
+    </div>
+    <footer>
+      <p class="form-note" id="compose-note" role="status"></p>
+      <menu>
+        <button class="button primary" type="submit" name="gonder" value="1">{{ui-send}}</button>
+        <button class="button" type="button" id="compose-attach">{{ui-attach-file}}</button>
+        <input type="file" name="ek" aria-label="{{ui-attach-file}}" multiple hidden>
+        <button class="button" type="submit" name="taslak" value="1" formnovalidate>{{ui-save-draft}}</button>
+        <button class="button" type="button" data-close>{{ui-close}}</button>
+        <button class="button" id="draft-body-retry" type="button" hidden>{{web-reopen-draft}}</button>
+        <button class="button" id="discard-draft" type="button" hidden>{{ui-close-without-saving}}</button>
+      </menu>
+    </footer>
+  </form>
+</dialog>
+<dialog id="shortcuts" aria-labelledby="shortcuts-heading">
+  <h2 id="shortcuts-heading">{{ui-keyboard-shortcuts}}</h2>
+  <p><kbd>J</kbd> {{ui-next-message}} <kbd>{{ui-bold-symbol}}</kbd> {{ui-previous-message}}</p>
+  <p><kbd>R</kbd> {{ui-reply-shortcut}} <kbd>E</kbd> {{ui-archive}}</p>
+  <button class="button" type="button" data-close>{{ui-close}}</button>
+</dialog>
+{{localization}}
+<script>
+const { t, number, matches } = plurimailLocale;
+const textDirection = plurimailLocale.dir === "rtl" ? -1 : 1;
+const addDialog = document.getElementById("add-dialog");
+const shell = document.querySelector(".shell");
+const navOpen = document.getElementById("nav-open");
+const mobile = matchMedia("(max-width: 760px)");
+const narrow = matchMedia("(max-width: 1199px)");
+const composeDialog = document.getElementById("compose-dialog");
+const workspace = document.querySelector(".mail-body");
+const readingPanel = document.querySelector(".reading-panel");
+const deleteDialog = document.getElementById("delete-dialog");
+const notice = document.querySelector(".notification");
+const deleteOpen = document.getElementById("delete-open");
+
+function textPosition() {
+ const field = readingPanel.getClientRects().length ? readingPanel : workspace;
+ const limit = field.getBoundingClientRect();
+ const edges = [limit.top, innerWidth - limit.right, innerHeight - limit.bottom, limit.left];
+ composeDialog.style.setProperty("--compose-inset", edges.map(kenar => `calc(${kenar}px + var(--compose-gap))`).join(" "));
+}
+const composeMeasure = new ResizeObserver(() => { if (composeDialog.open) textPosition(); });
+composeMeasure.observe(workspace);
+composeMeasure.observe(readingPanel);
+function openNavigation(isOpen, shouldFocus = true) {
+ const previouslyOpen = shell.dataset.navigation === "true";
+ shell.dataset.navigation = String(isOpen);
+ navOpen.setAttribute("aria-expanded", String(isOpen));
+ for (const field of document.querySelectorAll(".topbar, .mail-list, .reading-panel")) field.inert = narrow.matches && isOpen;
+ if (!shouldFocus) return;
+ if (isOpen) (document.querySelector('#folder-panel a[aria-current="true"]') || document.querySelector("#folder-panel button")).focus();
+ else if (previouslyOpen) navOpen.focus();
+}
+navOpen.addEventListener("click", () => openNavigation(shell.dataset.navigation !== "true"));
+narrow.addEventListener("change", () => openNavigation(false, false));
+document.querySelector(".nav-backdrop").addEventListener("click", () => openNavigation(false));
+document.getElementById("compose-open").addEventListener("click", () => openCompose(t("web-new-message")));
+document.querySelector("[data-compose]").addEventListener("click", () => openCompose(t("web-new-message")));
+deleteOpen.addEventListener("click", () => deleteDialog.showModal());
+document.getElementById("shortcuts-open").addEventListener("click", () => document.getElementById("shortcuts").showModal());
+document.addEventListener("click", function (event) {
+ for (const menu of document.querySelectorAll("details[open] > .menu")) {
+  if (!menu.parentElement.contains(event.target)) menu.parentElement.open = false;
+ }
+ if (event.target.closest("[data-add-account]")) addDialog.showModal();
+ const close = event.target.closest("[data-close]");
+ if (close) {
+  const dialog = close.closest("dialog");
+  if (dialog === composeDialog && saveDraft()) return;
+  dialog.close();
+ }
+});
+const discoverForm = addDialog.querySelector('form[action="/bul#add-dialog"]');
+const connectForm = addDialog.querySelector('form[action="/hesap#add-dialog"]');
+const oauthForm = document.getElementById("oauth-hesap");
+const accountNote = document.getElementById("account-note");
+const accountHelp = document.getElementById("account-help");
+let foundAddress = discoverForm.elements.adres.value;
+const receiveOnly = connectForm.elements.salt_alim;
+const smtpSettings = document.getElementById("smtp-settings");
+receiveOnly.addEventListener("change", () => {
+ smtpSettings.hidden = smtpSettings.disabled = receiveOnly.checked;
+});
+discoverForm.elements.adres.addEventListener("input", function () {
+ if (foundAddress && this.value !== foundAddress) {
+  foundAddress = "";
+  if (oauthForm) oauthForm.hidden = true;
+  if (accountHelp) accountHelp.hidden = true;
+  connectForm.hidden = false;
+  for (const field of ["imap", "smtp", "kullanici", "smtp_kullanici", "parola", "smtp_parola"]) connectForm.elements[field].value = "";
+  connectForm.elements.imap_port.value = "993";
+  connectForm.elements.smtp_port.value = "587";
+  connectForm.elements.imap_guvenlik.value = "tls";
+  connectForm.elements.smtp_guvenlik.value = "starttls";
+  accountNote.textContent = "";
+ }
+ if (!connectForm.elements.kullanici.value) connectForm.elements.kullanici.value = this.value;
+ if (connectForm.elements.kullanici.value === connectForm.elements.adres.value) {
+  connectForm.elements.kullanici.value = this.value;
+ }
+ connectForm.elements.adres.value = this.value;
+});
+connectForm.addEventListener("invalid", function (event) {
+ const detail = event.target.closest("details");
+ if (detail) detail.open = true;
+}, true);
+connectForm.addEventListener("submit", function (event) {
+ if (!discoverForm.elements.adres.reportValidity()) event.preventDefault();
+ else connectForm.elements.adres.value = discoverForm.elements.adres.value;
+});
+for (const [form, mesaj] of [[discoverForm, t("web-finding-servers")], [connectForm, t("web-checking-connection")], [oauthForm, t("web-opening-provider")]]) {
+ if (!form) continue;
+ form.addEventListener("submit", (event) => {
+  if (event.defaultPrevented) return;
+  if (form.getAttribute("aria-busy") === "true") { event.preventDefault(); return; }
+  form.setAttribute("aria-busy", "true");
+  accountNote.classList.remove("error");
+  accountNote.textContent = event.submitter?.name === "saglayici" ? t("web-opening-provider") : mesaj;
+ });
+ window.addEventListener("pageshow", (event) => {
+  if (event.persisted) form.removeAttribute("aria-busy");
+ });
+}
+if (location.hash === "#add-dialog" || location.hash === "#ekle" || addDialog.hasAttribute("data-open")) addDialog.showModal();
+
+let width = {};
+try {
+ width = JSON.parse(localStorage.getItem("plurimail.split") ?? localStorage.getItem("bolme")) || {};
+ width = { left: width.left ?? width.sol, middle: width.middle ?? width.orta };
+} catch (_) {}
+const logo = document.querySelector(".mark");
+const logoArea = document.querySelector(".logo");
+function splitWidth(split, value) {
+ let bottom = 416;
+ if (split === "left") {
+  const style = getComputedStyle(logoArea);
+  bottom = logo.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+ }
+ const ceiling = split === "left" ? Math.max(bottom, Math.min(350, innerWidth - 710)) : Math.max(416, Math.min(544, innerWidth - 720));
+ const widthPx = Math.max(bottom, Math.min(ceiling, value));
+ document.documentElement.style.setProperty("--" + split, widthPx + "px");
+ width[split] = widthPx;
+}
+function saveSplit() {
+ try { localStorage.setItem("plurimail.split", JSON.stringify(width)); } catch (_) {}
+}
+function restoreSplits() {
+ if (narrow.matches) return;
+ for (const split of ["left", "middle"]) {
+  if (Number.isFinite(width[split])) splitWidth(split, width[split]);
+ }
+}
+restoreSplits();
+narrow.addEventListener("change", restoreSplits);
+document.querySelectorAll(".handle").forEach(function (handle) {
+ const split = handle.dataset.split;
+ const target = document.querySelector(split === "left" ? "#folder-panel" : ".mail-list");
+ let drag;
+ handle.addEventListener("pointerdown", function (event) {
+  drag = { x: event.clientX, initial: target.getBoundingClientRect().width };
+  handle.setPointerCapture(event.pointerId);
+  handle.classList.add("grip");
+ });
+ handle.addEventListener("pointermove", function (event) {
+  if (drag) splitWidth(split, drag.initial + textDirection * (event.clientX - drag.x));
+ });
+ handle.addEventListener("lostpointercapture", function () {
+  drag = null;
+  handle.classList.remove("grip");
+  saveSplit();
+ });
+ handle.addEventListener("keydown", function (event) {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  splitWidth(split, target.getBoundingClientRect().width + textDirection * (event.key === "ArrowRight" ? 20 : -20));
+  saveSplit();
+ });
+});
+const acts = document.querySelector(".acts");
+const readButton = document.getElementById("read-button");
+const listForm = document.getElementById("list-view");
+const viewHeading = listForm.closest("details").querySelector("summary");
+const selectionArea = document.querySelector(".selection-tools");
+const pageSelect = document.getElementById("select-page");
+const selectionMenu = selectionArea.querySelector("details");
+const moveSelected = selectionArea.querySelector("[data-action=secilen]");
+const folderMenuButton = document.getElementById("folder-actions-open");
+const folderMenu = folderMenuButton.parentElement;
+const folderActionScope = document.getElementById("folder-action-scope");
+const moveAll = folderMenu.querySelector("[data-action=tumunu-sil]");
+const emptyTrash = folderMenu.querySelector("[data-action=bosalt]");
+const searchForm = document.querySelector(".search");
+const searchInput = searchForm.elements.ara;
+const searchButtons = [...searchForm.querySelectorAll("button")];
+const searchMeasure = document.createElement("canvas").getContext("2d");
+function fitSearch() {
+  const style = getComputedStyle(searchForm);
+  const inputStyle = getComputedStyle(searchInput);
+  searchMeasure.font = getComputedStyle(searchInput, "::placeholder").font;
+  const textWidth = searchMeasure.measureText(searchInput.placeholder).width;
+  const buttonsWidth = searchButtons.reduce((width, button) =>
+    width + (button.hidden ? 0 : button.getBoundingClientRect().width + parseFloat(style.columnGap)), 0);
+  const padding = [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth,
+    inputStyle.paddingLeft, inputStyle.paddingRight].reduce((width, size) => width + parseFloat(size), 0);
+  searchForm.style.setProperty("--search-min", `${Math.ceil(textWidth + buttonsWidth + padding)}px`);
+}
+document.fonts.ready.then(fitSearch);
+window.addEventListener("resize", fitSearch);
+const listPart = ".list-data";
+const listSelector = "ul[data-message-list]";
+const readingSelector = "article[data-message-content]";
+const listPanel = document.querySelector(".mail-list");
+const fragments = { list: "liste", reading: "govde", folders: "klasor" };
+const accountList = document.querySelector(".accounts");
+const allAccounts = accounts();
+const listHeading = document.getElementById("list-heading");
+const pending = document.querySelector(".reading-pending");
+const clear = document.getElementById("search-clear");
+const mailConfirmDialog = document.getElementById("mail-confirm");
+let openUrl = new URL(location.href);
+let mailOperationCount = 0;
+let navigationSequence = 0;
+let navigationRequest = null;
+let navigating = false;
+let bulkOperationRunning = false;
+const flagRequests = new Set();
+
+function showPanel(panel, shouldFocus = false) {
+ if (panel === "liste") panel = "list";
+ else if (panel === "okuma") panel = "reading";
+ else if (panel === "hepsi") panel = "all";
+ shell.dataset.panel = panel;
+ if (shouldFocus && mobile.matches) {
+  const target = panel === "reading"
+   ? document.querySelector(readingSelector + " h1") || document.querySelector("#back-to-list")
+   : document.querySelector(listSelector + ' [aria-current="true"]') || listHeading;
+  target.focus({ preventScroll: true });
+ }
+}
+function selectableBoxes() {
+ return Array.from(document.querySelectorAll(listSelector + " input[data-uid]:enabled"));
+}
+function selectedMessages() {
+ return selectableBoxes().filter(mailbox => mailbox.checked)
+  .map(mailbox => messageIdentity(mailbox.parentElement.querySelector("a[data-order]").dataset));
+}
+function selectionTools() {
+ const { hesap: account, folderId: folderId, klasor: folder, allInboxes: allInboxes } = context(openUrl);
+ const openFolder = document.querySelector(".folders a[aria-current='true']");
+ const trashFolder = document.querySelector(".folders [data-role=trash]")?.dataset;
+  const inTrash = Boolean(trashFolder?.server && (folderId ? trashFolder.id === folderId : trashFolder.folder === folder));
+ const boxes = selectableBoxes();
+ const count = boxes.filter(mailbox => mailbox.checked).length;
+ pageSelect.disabled = boxes.length === 0 || bulkOperationRunning;
+ pageSelect.checked = count > 0 && count === boxes.length;
+ pageSelect.indeterminate = count > 0 && count < boxes.length;
+ document.getElementById("selection-count").textContent = count ? t("web-selected-count", { count: count }) : "";
+ selectionArea.hidden = boxes.length === 0;
+ selectionMenu.hidden = count === 0;
+ if (!count) selectionMenu.open = false;
+ for (const button of document.querySelectorAll('[data-action^="secim-"], [data-action^="klasor-okun"]')) {
+  button.disabled = bulkOperationRunning;
+ }
+  moveSelected.disabled = !count || (!allInboxes && !trashFolder?.server) || bulkOperationRunning;
+ moveSelected.textContent = inTrash ? t("web-delete-selected") : t("web-trash-selected");
+ moveAll.hidden = inTrash || allInboxes;
+  moveAll.disabled = !account || !trashFolder?.server || bulkOperationRunning;
+ emptyTrash.hidden = !inTrash;
+ emptyTrash.disabled = bulkOperationRunning;
+ folderMenu.hidden = !openFolder || (!allInboxes && !openFolder.dataset.server);
+ if (folderMenu.hidden) folderMenu.open = false;
+ folderActionScope.textContent = openFolder?.querySelector(".folder-name")?.textContent || "";
+}
+
+let noticeTimer;
+let noticeSequence = 0;
+function notify(text, state = "bilgi") {
+ clearTimeout(noticeTimer);
+ const sequence = ++noticeSequence;
+ const error = state === "hata";
+ notice.classList.toggle("error", error);
+ notice.textContent = text;
+ if (text && state !== "bekliyor") {
+  noticeTimer = setTimeout(() => notify(""), error ? 7000 : 3000);
+ }
+ if (!text) plurimailLocale.check();
+ return sequence;
+}
+async function mailConfirm({ title: heading, scope = "", text, actionLabel, dangerous = false }) {
+ if (document.querySelector("dialog[open]")) return false;
+ mailConfirmDialog.querySelector("h2").textContent = heading;
+ const scopeField = document.getElementById("mail-confirm-scope");
+ scopeField.textContent = scope;
+ scopeField.hidden = !scope;
+ document.getElementById("mail-confirm-text").textContent = text;
+ const button = document.getElementById("mail-confirm-button");
+ button.textContent = actionLabel;
+ button.classList.toggle("danger", dangerous);
+ button.classList.toggle("primary", !dangerous);
+ mailConfirmDialog.returnValue = "vazgec";
+ mailConfirmDialog.showModal();
+ return new Promise(coz => {
+  mailConfirmDialog.addEventListener("close", () => coz(mailConfirmDialog.returnValue === "uygula"), { once: true });
+ });
+}
+if (notice.textContent) {
+  notify(notice.textContent, ["hata", "uyari"].includes(notice.dataset.priority) ? "hata" : "bilgi");
+}
+function selectedFolderLink() {
+ return document.querySelector(".folders a[aria-current='true']")
+  || document.querySelector(".folders [data-role=inbox]");
+}
+function context(address) {
+ const { searchParams } = address;
+ const account = searchParams.get("hesap");
+ const view = searchParams.get("gorunum");
+ const allInboxes = view === "tum-gelen" || (!searchParams.has("gorunum") && !account && !searchParams.has("klasor")
+  && !searchParams.has("folder_id") && !searchParams.has("klasor_id") && !searchParams.has("mektup") && allAccounts.length > 1);
+ const selectedItem = selectedFolderLink();
+ return {
+  allInboxes: allInboxes,
+  hesap: allInboxes ? "" : (allAccounts.includes(account) ? account : accountList.dataset.defaultAccount),
+  folderId: searchParams.get("folder_id") ?? searchParams.get("klasor_id") ?? selectedItem?.dataset.id ?? "",
+  klasor: searchParams.get("klasor") ?? selectedItem?.dataset.folder ?? ""
+ };
+}
+function sameScope(left, right) {
+ return left.allInboxes === right.allInboxes && left.hesap === right.hesap
+  && (left.folderId || right.folderId ? left.folderId === right.folderId : left.klasor === right.klasor);
+}
+function readingData() {
+ return document.querySelector(readingSelector + " > template.header-actions")?.dataset;
+}
+function messageIdentity(data) {
+  return data && { account: data.account, folder: data.folder, validity: data.validity, uid: data.messageId ?? data.uid };
+}
+function sameMessage(left, right) {
+  return left && right && left.account === right.account && left.folder === right.folder
+   && left.validity === right.validity && left.uid === right.uid;
+}
+function messageFields({ account, folder, validity, uid }) {
+  return { hesap: account, klasor: folder, gecerlilik: validity, mektup: uid };
+}
+function flagKey({ account, folder, validity, uid }, field) {
+  return JSON.stringify([account, folder, validity, uid, field]);
+}
+function updateFlagButtons(message) {
+  const valid = message && Number(message.validity) > 0;
+  acts.querySelector("[data-action=yildiz]").disabled = !valid || flagRequests.has(flagKey(message, "starred"));
+  readButton.disabled = !valid || flagRequests.has(flagKey(message, "read"));
+}
+function rowMatches(row, shared) {
+ return sameMessage(messageIdentity(row.dataset), shared);
+}
+function rows() {
+ return Array.from(document.querySelectorAll(listSelector + " a[data-order]"));
+}
+function messageUrl(address, source) {
+ const target = new URL(address);
+ const { allInboxes: allInboxes, hesap: account, folderId: folderId, klasor: folder } = context(address);
+ if (allInboxes) target.searchParams.set("gorunum", "tum-gelen");
+ else {
+  target.searchParams.set("hesap", account);
+  if (folderId) {
+   target.searchParams.delete("klasor");
+   target.searchParams.delete("klasor_id");
+   target.searchParams.set("folder_id", folderId);
+  } else {
+   target.searchParams.delete("folder_id");
+   target.searchParams.delete("klasor_id");
+   target.searchParams.set("klasor", folder);
+  }
+ }
+  target.searchParams.set("mektup_hesap", source.account);
+  target.searchParams.set("mektup_klasor", source.folder);
+  target.searchParams.set("mektup", source.uid);
+  target.searchParams.set("gecerlilik", source.validity);
+ return target;
+}
+function clearMessageSelection(address) {
+ for (const field of ["mektup", "mektup_hesap", "mektup_klasor", "gecerlilik"]) address.searchParams.delete(field);
+}
+function updateSelections() {
+ const { hesap: account, folderId: folderId, klasor: folder, allInboxes: allInboxes } = context(openUrl);
+ const reading = readingData();
+ for (const anchor of document.querySelectorAll(".accounts a")) {
+  anchor.setAttribute("aria-current", String(anchor.querySelector("strong").textContent.trim() === account));
+ }
+ for (const anchor of document.querySelectorAll(".folders a")) {
+  const selectedItem = allInboxes ? anchor.dataset.view === "tum-gelen"
+   : folderId ? anchor.dataset.id === folderId : anchor.dataset.folder === folder;
+  if (selectedItem) anchor.setAttribute("aria-current", "true");
+  else anchor.removeAttribute("aria-current");
+ }
+ const openMessage = messageIdentity(reading);
+ for (const row of rows()) {
+  if (openMessage && rowMatches(row, openMessage)) row.setAttribute("aria-current", "true");
+  else row.removeAttribute("aria-current");
+ }
+  const trashOpen = reading?.trash && reading.trash === reading.folder;
+ acts.querySelector("[data-action=geri]").hidden = !trashOpen;
+ const deletion = trashOpen ? t("web-delete-permanently") : t("web-trash");
+ acts.querySelector("[data-action=sil]").textContent = deletion;
+  const valid = Number(reading?.validity) > 0;
+ for (const button of acts.querySelectorAll("button[data-action]")) button.disabled = !valid;
+  acts.querySelector("[data-action=arsiv]").disabled = !valid || !reading.archive || reading.archive === reading.folder;
+  acts.querySelector("[data-action=gereksiz]").disabled = !valid || !reading.spam || reading.spam === reading.folder;
+  acts.querySelector("[data-action=sil]").disabled = !valid || !reading.trash;
+ updateFlagButtons(openMessage);
+  updateReadButton(reading?.read);
+  for (const button of acts.querySelectorAll(".reply, .forward")) button.disabled = !reading || !document.getElementById("original");
+  starButton(reading?.starred === "1");
+ document.getElementById("compose-open").disabled = !allAccounts.length;
+ document.querySelector("[data-compose]").disabled = !allAccounts.length;
+ deleteOpen.disabled = !account;
+ const accountSelector = document.querySelector(".account-menu > summary");
+ const accountName = allInboxes ? t("web-all-accounts") : account;
+  accountSelector.querySelector(".account-name").textContent = accountName || accountSelector.querySelector(".account-short").textContent;
+ accountSelector.setAttribute("aria-label", accountName ? t("web-account-menu-current", { account: accountName }) : t("web-account-menu"));
+ document.querySelector("#delete-dialog [name=adres]").value = account;
+  document.querySelector("[data-account-delete-warning]").textContent = t("web-remove-account-confirm", { account: account });
+ document.querySelector("#compose-dialog [name=hesap]").value = account;
+ document.querySelector("#compose-dialog .note").textContent = account;
+ searchForm.elements.hesap.value = account;
+ searchForm.elements.folder_id.value = allInboxes ? "" : folderId;
+ searchForm.elements.folder_id.disabled = allInboxes || !folderId;
+ searchForm.elements.gorunum.disabled = !allInboxes;
+ searchForm.elements.gorunum.value = allInboxes ? "tum-gelen" : "";
+ searchForm.elements.ara.value = openUrl.searchParams.get("ara") || "";
+ const search = searchForm.elements.ara.value;
+ const searchLabel = allInboxes ? t("web-search-all") : t("web-search-account");
+ searchForm.querySelector("label").textContent = searchLabel;
+ searchForm.elements.ara.title = account ? t("web-search-in", { account: account }) : searchLabel;
+ searchForm.elements.ara.disabled = !allAccounts.length;
+ searchForm.querySelector("[type=submit]").disabled = !allAccounts.length;
+ clear.hidden = !search;
+ fitSearch();
+ const folderName = document.querySelector(".folders [aria-current='true'] .folder-name")?.textContent;
+ listHeading.textContent = search ? t("web-search-results") : folderName || (allInboxes ? t("web-default-all-inboxes") : folder || t("web-default-inbox"));
+ listForm.elements.sirala.value = openUrl.searchParams.get("sirala") || "tarih";
+ const filter = openUrl.searchParams.get("suz");
+ listForm.elements.suz.value = filter === "okunmamis" || filter === "yildiz" ? filter : "";
+ viewHeading.classList.toggle("filter-active", Boolean(listForm.elements.suz.value));
+ const imageForm = document.querySelector(readingSelector + ' form[action="/resim"]');
+ if (imageForm?.elements.gorunum) {
+  for (const field of ["ara", "suz", "sirala", "sayfa"]) {
+   imageForm.elements[field].value = openUrl.searchParams.get(field) || (field === "sayfa" ? "1" : "");
+  }
+  imageForm.elements.view_folder_id.value = allInboxes ? "" : folderId;
+ }
+ selectionTools();
+}
+function starButton(yildizli) {
+ const button = acts.querySelector("[data-action=yildiz]");
+ button.setAttribute("aria-pressed", String(yildizli));
+ button.setAttribute("aria-label", yildizli ? t("web-unstar") : t("web-star"));
+ button.textContent = yildizli ? t("web-starred-button") : t("web-star-button");
+}
+function updateReadButton(okundu) {
+ const marked = okundu === "1";
+ readButton.dataset.action = marked ? "okunmadi" : "okundu";
+ readButton.textContent = marked ? t("web-mark-unread") : t("web-mark-read");
+}
+async function fetchPart(address, part, secici, signal) {
+ const request = new URL(address);
+  request.searchParams.set("parca", fragments[part]);
+ const response = await fetch(request, { signal });
+ if (response.status === 401) {
+   location.replace("/");
+   throw new Error("oturum");
+  }
+ if (signal?.aborted || !matches(response) || response.status !== 200) throw new Error(part);
+ const temporary = document.createElement("template");
+ temporary.innerHTML = await response.text();
+ if (signal?.aborted || plurimailLocale.outdated) throw new Error(part);
+ const element = temporary.content.querySelector(secici);
+ if (!element) throw new Error(part);
+ return element;
+}
+async function navigate(address, part, historyMode = "push", row, retry = false) {
+ if (mailConfirmDialog.open) mailConfirmDialog.close("vazgec");
+ navigationRequest?.abort();
+ navigationRequest = new AbortController();
+ const { signal } = navigationRequest;
+ const sequence = ++navigationSequence;
+ const oldPanel = shell.dataset.panel;
+ const panel = historyMode === "pop" ? history.state?.panel || (address.searchParams.has("mektup") ? "reading" : "list")
+  : part === "reading" ? "reading" : "list";
+ navigating = true;
+ if (panel === "reading") showPanel(panel);
+ pending.hidden = true;
+ listPanel.setAttribute("aria-busy", String(part !== "reading"));
+ readingPanel.setAttribute("aria-busy", String(part !== "list"));
+ const wait = setTimeout(() => {
+  if (sequence === navigationSequence && part !== "list") pending.hidden = false;
+ }, 180);
+ if (historyMode === "push" && address.href !== location.href) history.pushState({ panel }, "", address);
+ if (historyMode === "replace") history.replaceState({ panel }, "", address);
+ try {
+  if (part === "reading") {
+   const requestUrl = new URL(address);
+   if (retry) requestUrl.searchParams.set("tekrar", "1");
+   const reading = await fetchPart(requestUrl, "reading", readingSelector, signal);
+   if (sequence !== navigationSequence) return false;
+   document.querySelector(readingSelector).replaceWith(reading);
+  } else if (part === "list") {
+   const list = await fetchPart(address, "list", listPart, signal);
+   if (sequence !== navigationSequence) return false;
+   document.querySelector(listPart).replaceWith(list);
+  } else {
+   const [list, klasorler] = await Promise.all([
+    fetchPart(address, "list", listPart, signal),
+    fetchPart(address, "folders", ".folders", signal)
+   ]);
+   if (sequence !== navigationSequence) return false;
+   const first = list.querySelector("a[data-order]");
+   const readingUrl = first && !address.searchParams.has("mektup") && !address.searchParams.has("ara")
+    ? new URL(first.getAttribute("href"), address) : address;
+   folderMenu.open = false;
+   document.querySelector(listPart).replaceWith(list);
+   document.querySelector(".folders").replaceWith(klasorler);
+   openUrl = address;
+   const oldReading = document.querySelector(readingSelector);
+   oldReading.replaceChildren();
+   updateSelections();
+   showPanel(panel);
+   const reading = await fetchPart(readingUrl, "reading", readingSelector, signal);
+   if (sequence !== navigationSequence) return false;
+   document.querySelector(readingSelector).replaceWith(reading);
+  }
+  openUrl = address;
+  const source = messageIdentity(readingData());
+  if (row && Number(source?.validity) > 0 && row.dataset.read === "0" && rowMatches(row, source)) {
+   void writeFlag(source, row, "okundu");
+  }
+  updateSelections();
+  showPanel(panel, part === "reading" || historyMode === "pop");
+  return true;
+ } catch (error) {
+  if (error?.message === "oturum" || plurimailLocale.outdated) return false;
+  if (sequence === navigationSequence) {
+   history.replaceState({ panel: oldPanel }, "", openUrl);
+   updateSelections();
+   showPanel(oldPanel);
+   notify(part === "reading" ? t("web-open-message-failed") : t("web-refresh-mailbox-failed"), "hata");
+  }
+  return false;
+ } finally {
+  clearTimeout(wait);
+  if (sequence === navigationSequence) {
+   navigating = false;
+   pending.hidden = true;
+   listPanel.setAttribute("aria-busy", "false");
+   readingPanel.setAttribute("aria-busy", "false");
+   plurimailLocale.check();
+  }
+ }
+}
+function showFlag(shared, row, field, value) {
+ const reading = readingData();
+ if (sameMessage(messageIdentity(reading), shared)) {
+  reading[field] = value;
+  if (field === "starred") starButton(value === "1");
+  else updateReadButton(value);
+ }
+ if (!row?.isConnected || row.dataset[field] === value) return false;
+ if (field === "read") {
+  row.style.fontWeight = value === "1" ? "" : "700";
+  if (row.dataset.read !== undefined) {
+   const { hesap: account, allInboxes: allInboxes } = context(openUrl);
+   const folder = account === shared.account
+    ? Array.from(document.querySelectorAll(".folders a")).find(anchor => anchor.dataset.server === shared.folder) : null;
+   const difference = value === "1" ? -1 : 1;
+   if (folder) updateCounter(folder, difference);
+   if (allInboxes || folder?.dataset.role === "inbox") {
+    const all = document.querySelector(".folders [data-view=tum-gelen]");
+    if (all) updateCounter(all, difference);
+   }
+  }
+ }
+ row.dataset[field] = value;
+ const state = row.querySelector(".flag-info");
+ if (state) state.textContent = [row.dataset.read === "0" && t("web-unread-state"), row.dataset.starred === "1" && t("web-starred-state")].filter(Boolean).join(" ");
+ return true;
+}
+function updateCounter(anchor, difference) {
+ const badge = anchor.querySelector("b") || document.createElement("b");
+ const count = Number(badge.dataset.count || 0) + difference;
+ if (count > 0) {
+  badge.textContent = number(count);
+  badge.dataset.count = count;
+  badge.setAttribute("aria-label", t("web-unread-count", { count: count }));
+  if (!badge.isConnected) anchor.append(badge);
+ } else {
+  badge.remove();
+ }
+}
+function writeMeasure(start) {
+ const duration = performance.now() - start;
+ try {
+  sessionStorage.setItem("plurimail.measure", String(duration));
+ } catch (_) {}
+}
+function mailSettings(fields) {
+ return { method: "POST", body: new URLSearchParams(fields) };
+}
+const writeFlag = trackMailOperation(async (shared, row, operation, start) => {
+  const field = operation === "yildiz" ? "starred" : "read";
+  const key = flagKey(shared, field);
+  const previous = row?.dataset[field] ?? readingData()?.[field];
+  const value = operation === "yildiz" ? (previous === "1" ? "0" : "1") : (operation === "okundu" ? "1" : "0");
+  if (previous === undefined || value === previous || flagRequests.has(key)) return;
+  flagRequests.add(key);
+  updateFlagButtons(messageIdentity(readingData()));
+  if (showFlag(shared, row, field, value) && start !== undefined) writeMeasure(start);
+  const flag = operation === "yildiz" && value === "0" ? "yildiz-kaldir" : operation;
+  try {
+   const response = await mailRequest("/bayrak", mailSettings({ ...messageFields(shared), bayrak: flag }));
+   if (response.status !== 200) throw new Error(flag);
+  } catch (_) {
+   const currentRow = row?.isConnected ? row : rows().find(anchor => rowMatches(anchor, shared));
+   if (!currentRow && !sameMessage(messageIdentity(readingData()), shared)) return;
+   showFlag(shared, currentRow, field, previous);
+   notify(field === "starred" ? t("web-star-failed") : t("web-read-failed"), "hata");
+  } finally {
+   flagRequests.delete(key);
+   updateFlagButtons(messageIdentity(readingData()));
+  }
+});
+function jsonMessageFields(message) {
+  return message && { ...messageFields(message), gecerlilik: Number(message.validity), mektup: Number(message.uid) };
+}
+
+function readRequest(address, fields) {
+ return mailRequest(address, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) });
+}
+
+async function refreshReadView(scope, selected, isOpen, okundu, acikDahil) {
+ const address = openUrl;
+ const sequence = navigationSequence;
+ if (!sameScope(scope, context(address))) return;
+ if (acikDahil && sameMessage(messageIdentity(readingData()), isOpen)) showFlag(isOpen, null, "read", okundu ? "1" : "0");
+ if (navigating) return;
+ const [list, klasorler] = await Promise.all([
+  fetchPart(address, "list", listPart),
+  fetchPart(address, "folders", ".folders")
+ ]);
+ if (sequence !== navigationSequence || address !== openUrl) return;
+ const remainingSelection = selectedMessages().filter(message => !selected.some(secilen => sameMessage(message, secilen)));
+ const scrolling = document.querySelector(listSelector).scrollTop;
+ const newPage = list.dataset.page;
+ const pageChanged = (address.searchParams.get("sayfa") || "1") !== newPage;
+ if (pageChanged) {
+  openUrl = new URL(address);
+  if (newPage === "1") openUrl.searchParams.delete("sayfa");
+  else openUrl.searchParams.set("sayfa", newPage);
+  history.replaceState(history.state, "", openUrl);
+ }
+ document.querySelector(listPart).replaceWith(list);
+ document.querySelector(".folders").replaceWith(klasorler);
+ document.querySelector(listSelector).scrollTop = pageChanged ? 0 : scrolling;
+ for (const mailbox of selectableBoxes()) {
+  mailbox.checked = remainingSelection.some(message => rowMatches(mailbox.parentElement.querySelector("a[data-order]"), message));
+ }
+ const reading = messageIdentity(readingData());
+ const row = rows().find(anchor => rowMatches(anchor, reading));
+ if (row) showFlag(reading, null, "read", row.dataset.read);
+ updateSelections();
+}
+
+const bulkRead = trackMailOperation(async (okundu, butunKlasor) => {
+ const scope = context(openUrl);
+ const selected = butunKlasor ? [] : selectedMessages();
+ if (!butunKlasor && !selected.length) return;
+ const isOpen = messageIdentity(readingData());
+ const fields = { okundu, acik: Number(isOpen?.validity) > 0 ? jsonMessageFields(isOpen) : null };
+ const sequence = navigationSequence;
+
+ bulkOperationRunning = true;
+ selectionTools();
+ try {
+  let response;
+  if (butunKlasor) {
+   const folderName = document.querySelector(".folders a[aria-current='true'] .folder-name").textContent;
+   Object.assign(fields, scope.allInboxes ? { gorunum: "tum-gelen" } : {
+     hesap: scope.hesap,
+     ...(scope.folderId ? { folder_id: scope.folderId } : { klasor: scope.klasor })
+    });
+   for (let attempt = 0; attempt < 2; attempt++) {
+    const preview = await readRequest("/okunma/klasor", fields);
+    if (!preview.ok) throw new Error("onizleme");
+    const { sayi: count, onay: confirmation } = await preview.json();
+    if (sequence !== navigationSequence) return;
+    if (!count) {
+     notify(t("web-no-read-changes", { folder: folderName }));
+     return;
+    }
+    const changed = attempt ? t("web-scope-updated") + " " : "";
+    const position = scope.allInboxes ? folderName : `${scope.hesap} · ${folderName}`;
+    const confirmed = await mailConfirm({
+     title: t(okundu ? "web-mark-all-read" : "web-mark-all-unread"), scope: position,
+     text: changed + t(okundu ? "web-mark-count-read" : "web-mark-count-unread", { count: count }),
+     actionLabel: okundu ? t("web-mark-read") : t("web-mark-unread")
+    });
+    if (!confirmed || sequence !== navigationSequence) return;
+    response = await readRequest("/okunma/klasor", { ...fields, onay: confirmation });
+    if (response.status !== 409) break;
+   }
+  } else {
+   response = await readRequest("/okunma/secim", { ...fields, iletiler: selected.map(jsonMessageFields) });
+  }
+  if (response.status === 409) {
+   notify(t("web-scope-retry"), "hata");
+   return;
+  }
+  if (!response.ok) throw new Error("okunma");
+  const { sayi: count, acik_dahil } = await response.json();
+  try {
+   await refreshReadView(scope, selected, isOpen, okundu, acik_dahil);
+  } catch (_) {
+   if (!plurimailLocale.outdated) notify(t("web-read-saved-refresh-failed"), "hata");
+   return;
+  }
+  notify(count ? t(okundu ? "web-marked-count-read" : "web-marked-count-unread", { count: count }) : t("web-selected-already-marked"), count ? "basari" : "bilgi");
+ } catch (_) {
+  notify(t("web-read-failed"), "hata");
+ } finally {
+  bulkOperationRunning = false;
+  selectionTools();
+ }
+});
+
+async function listAfterOperation(source, hedefler) {
+ const target = new URL(openUrl);
+ const current = context(target);
+ if (!sameScope(current, source)) return false;
+ const isOpen = messageIdentity(readingData());
+ const deletedOpen = hedefler === null || hedefler.some(message => sameMessage(message, isOpen));
+ if (deletedOpen) clearMessageSelection(target);
+ if (hedefler === null) target.searchParams.delete("sayfa");
+ return navigate(target, current.allInboxes || deletedOpen || navigating ? "all" : "list", "replace");
+}
+const refreshList = trackMailOperation(async (address, fields, hedefler, mesaj, start, error, beklemeMesaji) => {
+ const firstList = document.querySelector(listSelector);
+ const source = context(openUrl);
+ const pendingNotice = beklemeMesaji ? notify(beklemeMesaji, "bekliyor") : null;
+ try {
+  const response = await mailRequest(address, mailSettings(fields));
+  if (response.status === 409 && fields.onay && address === "/klasoru-cope-tasi") {
+   notify(t("web-scope-retry"), "hata");
+   return;
+  }
+  if (!response.ok || (response.redirected && new URL(response.url).searchParams.get("sonuc") === "kaldi")) {
+   throw new Error(address);
+  }
+   const hasRow = rows().some(row => hedefler === null || hedefler.some(message => rowMatches(row, message)));
+   if (await listAfterOperation(source, hedefler)) {
+   if (hasRow) writeMeasure(start);
+   notify(response.status === 202 ? t("web-move-awaiting-server") : mesaj);
+  }
+ } catch (_) {
+  if (document.querySelector(listSelector) === firstList) notify(error, "hata");
+ } finally {
+  if (pendingNotice === noticeSequence) notify("");
+  if (fields.onay && !navigating) updateSelections();
+ }
+});
+
+const deleteSelected = trackMailOperation(async (messages, start, permanent, trash) => {
+ const firstList = document.querySelector(listSelector);
+ const source = context(openUrl);
+ const groups = new Map();
+ for (const message of messages) {
+  const key = JSON.stringify([message.account, message.folder, message.validity]);
+  if (!groups.has(key)) groups.set(key, []);
+  groups.get(key).push(message);
+ }
+ bulkOperationRunning = true;
+ selectionTools();
+ try {
+  const parts = Array.from(groups.values());
+  const results = await Promise.allSettled(parts.map(async parti => {
+   const { account, folder, validity } = parti[0];
+   const fields = new URLSearchParams({ hesap: account, klasor: folder, gecerlilik: validity, kalici: permanent ? "1" : "0" });
+   if (trash) fields.set("cop", trash);
+   for (const message of parti) fields.append("mektup", message.uid);
+   const response = await mailRequest("/mektup-sil", mailSettings(fields));
+   if (!response.ok) throw new Error(account);
+   return parti;
+  }));
+  const moved = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  const remaining = results.flatMap((result, index) => result.status === "rejected" ? parts[index] : []);
+  if (document.querySelector(listSelector) !== firstList) return;
+  if (moved.length && !await listAfterOperation(source, moved)) return;
+  if (moved.length) writeMeasure(start);
+  for (const mailbox of selectableBoxes()) {
+   const row = mailbox.parentElement.querySelector("a[data-order]");
+   mailbox.checked = remaining.some(message => rowMatches(row, message));
+  }
+  const result = moved.length ? t(permanent ? "web-queued-count-delete" : "web-queued-count-trash", { count: moved.length }) : "";
+  const error = remaining.length ? t("web-move-count-failed", { count: remaining.length }) : "";
+  notify([result, error].filter(Boolean).join(" "), error ? "hata" : "basari");
+ } finally {
+  bulkOperationRunning = false;
+  selectionTools();
+ }
+});
+
+const trashFolderLetters = trackMailOperation(async (account, folderId, folder, start) => {
+ const source = openUrl;
+ const sequence = navigationSequence;
+ const address = "/klasoru-cope-tasi";
+ const fields = { hesap: account, ...(folderId ? { folder_id: folderId } : { klasor: folder }) };
+ bulkOperationRunning = true;
+ selectionTools();
+ try {
+  const response = await mailRequest(address, mailSettings(fields));
+  if (!response.ok) throw new Error(address);
+  const { sayi: count, onay: confirmation } = await response.json();
+  if (sequence !== navigationSequence) return;
+  if (!count) {
+   notify(t("web-no-trash-candidates"));
+   return;
+  }
+  const filter = source.searchParams.get("suz") || source.searchParams.get("ara") ? " " + t("web-trash-includes-filtered") : "";
+  const folderName = document.querySelector(".folders a[aria-current='true'] .folder-name").textContent;
+  const confirmed = await mailConfirm({
+   title: t("web-trash-all"), scope: `${account} · ${folderName}`,
+   text: t("web-trash-count-confirm", { count: count }) + filter, actionLabel: t("web-trash"), dangerous: true
+  });
+  if (confirmed && sequence === navigationSequence) {
+   await refreshList(address, { ...fields, onay: confirmation }, null, t("web-queued-count-trash", { count: count }), start,
+    t("web-trash-folder-failed"), t("web-queue-moves"));
+  }
+ } catch (_) {
+  if (sequence === navigationSequence) notify(t("web-count-folder-failed"), "hata");
+ } finally {
+  bulkOperationRunning = false;
+  selectionTools();
+ }
+});
+
+document.addEventListener("click", function (event) {
+ const anchor = event.target.closest(".accounts a, .folders a, .pagination a, " + listSelector + " a");
+ if (!anchor || anchor.hasAttribute("data-ayar") || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+ event.preventDefault();
+ if (anchor.matches(".accounts a")) {
+  const address = new URL("/", location.origin);
+  address.searchParams.set("hesap", anchor.querySelector("strong").textContent.trim());
+  openNavigation(false);
+  void navigate(address, "all");
+ } else if (anchor.matches(".folders a")) {
+  const address = new URL(anchor.href);
+  openNavigation(false);
+  void navigate(address, "all");
+ } else if (anchor.matches("a[data-order]")) {
+  const address = messageUrl(openUrl, messageIdentity(anchor.dataset));
+  void navigate(address, "reading", "push", anchor);
+ } else if (anchor.closest(".pagination")) {
+  const address = new URL(openUrl);
+  address.searchParams.set("sayfa", new URL(anchor.href).searchParams.get("sayfa"));
+  void navigate(address, "list");
+ }
+});
+window.addEventListener("popstate", function () {
+ const address = new URL(location.href);
+ const scope = context(address);
+ const old = context(openUrl);
+ const sameList = sameScope(scope, old)
+  && ["ara", "suz", "sirala", "sayfa"].every(field => address.searchParams.get(field) === openUrl.searchParams.get(field));
+ void navigate(address, sameList && address.searchParams.has("mektup") ? "reading" : "all", "pop");
+});
+document.getElementById("back-to-list").addEventListener("click", function () {
+ history.replaceState({ panel: "list" }, "", location.href);
+ showPanel("list", true);
+});
+document.addEventListener("change", function (event) {
+ if (event.target.matches(listSelector + " input[data-uid]")) selectionTools();
+});
+pageSelect.addEventListener("change", function () {
+ for (const mailbox of selectableBoxes()) mailbox.checked = pageSelect.checked;
+ selectionTools();
+});
+document.addEventListener("click", function (event) {
+ if (!event.target.closest("[data-body-retry]")) return;
+ const reading = readingData();
+ if (!reading) return;
+ const address = messageUrl(openUrl, messageIdentity(reading));
+ void navigate(address, "reading", "replace", undefined, true);
+});
+listForm.addEventListener("submit", function (event) { event.preventDefault(); });
+listForm.addEventListener("change", function () {
+ const address = new URL(openUrl);
+ address.searchParams.set("suz", listForm.elements.suz.value);
+ address.searchParams.set("sirala", listForm.elements.sirala.value);
+ address.searchParams.delete("sayfa");
+ void navigate(address, "list");
+});
+searchForm.addEventListener("submit", function (event) {
+ event.preventDefault();
+ const address = new URL(openUrl);
+ const searchTerm = searchForm.elements.ara.value.trim();
+ if (searchTerm) address.searchParams.set("ara", searchTerm);
+ else address.searchParams.delete("ara");
+ clearMessageSelection(address);
+ address.searchParams.delete("sayfa");
+ void navigate(address, "all");
+});
+clear.addEventListener("click", function () {
+ searchForm.elements.ara.value = "";
+ searchForm.requestSubmit();
+ searchForm.elements.ara.focus();
+});
+searchForm.elements.ara.addEventListener("input", function () {
+ clear.hidden = !this.value && !openUrl.searchParams.get("ara");
+});
+document.addEventListener("click", async function (event) {
+ const button = event.target.closest(".mail-body button[data-action], #folder-actions button[data-action]");
+ const operation = button?.dataset.action;
+ if (!operation || navigating) return;
+ const start = performance.now();
+ const sequence = navigationSequence;
+ const { hesap: account, folderId: folderId, klasor: folder, allInboxes: allInboxes } = context(openUrl);
+ const reading = readingData();
+ if (folderMenu.contains(button)) {
+  folderMenu.open = false;
+  folderMenuButton.focus();
+ }
+ if (button.closest(".selection-menu")) {
+  selectionMenu.open = false;
+  listHeading.focus();
+ }
+ if (operation.startsWith("secim-okun") || operation.startsWith("klasor-okun")) {
+  if (!bulkOperationRunning) void bulkRead(operation.endsWith("okundu"), operation.startsWith("klasor-"));
+  return;
+ }
+ if (operation === "bosalt") {
+  const trash = document.querySelector(".folders [data-role=trash]")?.dataset.server;
+  if (!trash) return;
+  const confirmed = await mailConfirm({
+   title: t("web-empty-trash"), scope: account, text: t("web-empty-trash-confirm"),
+   actionLabel: t("web-empty-trash"), dangerous: true
+  });
+  if (confirmed && sequence === navigationSequence) {
+   void refreshList("/cop-bosalt", { adres: account, cop: trash }, null, t("web-emptied-trash"), start,
+    t("web-empty-trash-failed"), t("web-emptying-trash"));
+  }
+  return;
+ }
+ if (operation === "tumunu-sil") {
+  if (!allInboxes) void trashFolderLetters(account, folderId, folder, start);
+  return;
+ }
+ if (operation === "secilen") {
+  if (bulkOperationRunning) return;
+  const messages = selectedMessages();
+  if (!messages.length) return;
+  const trash = document.querySelector(".folders [data-role=trash]")?.dataset;
+  const inTrash = Boolean(trash?.server && (folderId ? trash.id === folderId : trash.folder === folder));
+  if (inTrash) {
+   const confirmed = await mailConfirm({
+    title: t("web-delete-selected"), scope: `${account} · ${document.querySelector(".folders [aria-current='true'] .folder-name")?.textContent || folder}`,
+    text: t("web-delete-count-confirm", { count: messages.length }), actionLabel: t("web-delete-permanently"), dangerous: true
+   });
+   if (!confirmed || sequence !== navigationSequence) return;
+  }
+  void deleteSelected(messages, start, inTrash, allInboxes ? undefined : trash?.server);
+  return;
+ }
+ if (!reading) return;
+ const shared = messageIdentity(reading);
+ if (Number(shared.validity) <= 0) {
+  notify(t("web-move-pending"), "hata");
+  return;
+ }
+ if (operation === "geri") {
+  void refreshList("/geri", { ...messageFields(shared), kaynak: shared.folder }, [shared], t("web-restored"), start, t("web-restore-failed"));
+ } else if (operation === "gereksiz" || operation === "arsiv") {
+  const archive = operation === "arsiv";
+  const target = archive ? reading.archive : reading.spam;
+  if (target) {
+   button.disabled = true;
+   void refreshList("/tasi", { ...messageFields(shared), hedef: target, hedef_turu: operation, onay: "1" }, [shared], archive ? t("web-archived") : t("web-moved-to-spam"), start, archive ? t("web-archive-failed") : t("web-spam-failed"), archive ? t("web-archiving") : t("web-moving-to-spam"));
+  }
+ } else if (operation === "sil") {
+  const inTrash = reading.trash === reading.folder;
+  if (inTrash) {
+   const confirmed = await mailConfirm({
+    title: t("web-delete-message"), scope: document.querySelector(readingSelector + " h1")?.textContent,
+    text: t("web-delete-message-confirm"), actionLabel: t("web-delete-permanently"), dangerous: true
+   });
+   if (!confirmed || sequence !== navigationSequence) return;
+  }
+  void refreshList("/mektup-sil", { ...messageFields(shared), cop: reading.trash, kalici: inTrash ? "1" : "0" }, [shared], inTrash ? t("web-delete-queued") : t("web-moving-message-to-trash"), start, inTrash ? t("web-delete-failed") : t("web-trash-message-failed"));
+ } else {
+  const row = rows().find(anchor => rowMatches(anchor, shared));
+  void writeFlag(shared, row, operation, start);
+ }
+});
+updateSelections();
+showPanel(history.state?.panel || (openUrl.searchParams.has("mektup") ? "reading" : "list"));
+function accounts() {
+ return Array.from(accountList.querySelectorAll("strong"), row => row.textContent.trim());
+}
+{
+ const openPanel = document.getElementById("account-order-open");
+ const windowEl = document.getElementById("account-order");
+ const list = windowEl.querySelector("ol");
+ const template = windowEl.querySelector("template");
+ const announcement = windowEl.querySelector("[role=status]");
+ const error = windowEl.querySelector("[role=alert]");
+ const save = windowEl.querySelector("[type=submit]");
+ const cancel = windowEl.querySelector("[data-cancel]");
+ let previous = [];
+ let saving = false;
+ let dragged = null;
+ let dropTarget = null;
+
+ function updateButtons() {
+  const rows = Array.from(list.children);
+  rows.forEach((row, i) => {
+   row.querySelector("[data-move=yukari]").disabled = saving || i === 0;
+   row.querySelector("[data-move=asagi]").disabled = saving || i === rows.length - 1;
+  });
+  save.disabled = saving || rows.every((row, i) => row.dataset.address === previous[i]);
+  cancel.disabled = saving;
+ }
+
+ function announceSequence(row) {
+  updateButtons();
+  const sequence = Array.from(list.children).indexOf(row) + 1;
+  announcement.textContent = t("web-reorder-position", { account: row.dataset.address, position: sequence });
+ }
+
+ openPanel.addEventListener("click", () => {
+  previous = accounts();
+  list.replaceChildren(...previous.map(address => {
+   const row = template.content.firstElementChild.cloneNode(true);
+   row.dataset.address = address;
+   row.querySelector(".account-order-address").textContent = address;
+   row.querySelector("[data-move=yukari]").setAttribute("aria-label", t("web-reorder-up", { account: address }));
+   row.querySelector("[data-move=asagi]").setAttribute("aria-label", t("web-reorder-down", { account: address }));
+   return row;
+  }));
+  error.hidden = true;
+  announcement.textContent = "";
+  updateButtons();
+  windowEl.showModal();
+ });
+ cancel.addEventListener("click", () => windowEl.close());
+ windowEl.addEventListener("cancel", event => {
+  if (saving) event.preventDefault();
+ });
+ list.addEventListener("click", event => {
+  const button = event.target.closest("[data-move]");
+  if (!button || button.disabled) return;
+  const row = button.closest("li");
+  if (button.dataset.move === "yukari") row.previousElementSibling.before(row);
+  else row.nextElementSibling.after(row);
+  announceSequence(row);
+  (button.disabled ? row.querySelector("[data-move]:enabled") : button).focus();
+ });
+
+ function clearDropMarker() {
+  if (dropTarget) delete dropTarget.dataset.drop;
+  dropTarget = null;
+ }
+ list.addEventListener("dragstart", event => {
+  if (saving || !event.target.matches(".account-order-handle")) {
+   event.preventDefault();
+   return;
+  }
+  dragged = event.target.closest("li");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", dragged.dataset.address);
+ });
+ list.addEventListener("dragover", event => {
+  if (!dragged) return;
+  const target = event.target.closest("li");
+  clearDropMarker();
+  if (!target || target === dragged) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  dropTarget = target;
+  const limit = target.getBoundingClientRect();
+  target.dataset.drop = event.clientY < limit.top + limit.height / 2 ? "once" : "sonra";
+ });
+ list.addEventListener("dragleave", event => {
+  if (!list.contains(event.relatedTarget)) clearDropMarker();
+ });
+ list.addEventListener("drop", event => {
+  if (!dragged || !dropTarget) return;
+  event.preventDefault();
+  const row = dragged;
+  if (dropTarget.dataset.drop === "once") dropTarget.before(row);
+  else dropTarget.after(row);
+  dragged = null;
+  clearDropMarker();
+  announceSequence(row);
+ });
+ list.addEventListener("dragend", () => {
+  dragged = null;
+  clearDropMarker();
+ });
+
+ windowEl.querySelector("form").addEventListener("submit", trackMailOperation(async event => {
+  event.preventDefault();
+  if (save.disabled) return;
+  const accounts = Array.from(list.children, row => row.dataset.address);
+  saving = true;
+  error.hidden = true;
+  updateButtons();
+  const reply = await mailRequest("/hesap-sirala", {
+   method: "POST",
+   headers: { "Content-Type": "application/json" },
+   body: JSON.stringify({ onceki: previous, hesaplar: accounts })
+  }).catch(() => null);
+  saving = false;
+  updateButtons();
+  if (reply?.status !== 204) {
+   error.textContent = reply?.status === 409 ? t("web-reorder-conflict")
+    : reply?.status === 401 ? t("web-session-expired") : t("web-reorder-failed");
+   error.hidden = false;
+   return;
+  }
+  const rows = new Map(Array.from(accountList.children, (row, i) => [previous[i], row]));
+  accountList.append(...accounts.map(address => rows.get(address)));
+  allAccounts.splice(0, allAccounts.length, ...accounts);
+  windowEl.close();
+  notify(t("web-reorder-saved"), "basari");
+ }));
+}
+const composeForm = composeDialog.querySelector("form");
+const composeNote = document.getElementById("compose-note");
+const draftBodyRetry = document.getElementById("draft-body-retry");
+const discardDraft = document.getElementById("discard-draft");
+const discardDraftText = discardDraft.textContent;
+const richEditor = document.getElementById("compose-html");
+const plainEditor = composeForm.elements.govde;
+const readReceipt = composeForm.elements.bildirim;
+const composeFormat = composeForm.elements.bicim;
+const composeTools = composeDialog.querySelector(".compose-tools");
+const composeLink = composeDialog.querySelector(".compose-link");
+const composeLinkUrl = composeLink.querySelector("input");
+const composeQuote = composeDialog.querySelector(".compose-quote");
+const composeAttachments = composeDialog.querySelector(".compose-attachments");
+const composeFile = composeForm.elements.ek;
+const composeOptions = document.getElementById("compose-options");
+const senderNote = document.getElementById("compose-sender-note");
+const sendingAddresses = [...document.getElementById("sending-addresses").content.querySelectorAll("option")]
+ .map(({ dataset }) => ({ hesap: dataset.account, adres: dataset.address, gonderebilir: dataset.canSend === "true" }));
+let sending = false;
+let sourcePending = false;
+let draftBodyPending = false;
+let senderLimited = false;
+let textSource;
+let sourceRequest;
+let sourceAttachments = [];
+let localAttachments = [];
+let quoteLines = [];
+let lastPlainText = "";
+let textStart;
+let editorChoice;
+
+function plainText(dugum) {
+ const rows = [];
+ const blocks = new Set(["ADDRESS", "BLOCKQUOTE", "DIV", "H1", "H2", "H3", "H4", "HR", "LI", "P", "PRE", "TR"]);
+ function row() { if (rows.length && !rows.at(-1).endsWith("\n")) rows.push("\n"); }
+ function read(item) {
+  if (item.nodeType === Node.TEXT_NODE) { rows.push(item.data); return; }
+  if (item.nodeName === "BR") { rows.push("\n"); return; }
+  if (blocks.has(item.nodeName)) row();
+  if (item.nodeName === "LI") rows.push("• ");
+  for (const child of item.childNodes) read(child);
+  if (item.nodeName === "TD" || item.nodeName === "TH") rows.push("\t");
+  if (blocks.has(item.nodeName)) row();
+ }
+ for (const item of dugum.childNodes) read(item);
+ return rows.join("").replace(/\u00a0/g, " ").replace(/[\t ]+$/gm, "").trimEnd();
+}
+
+function htmlText(text) {
+ const carrier = document.createElement("div");
+ text.split(/\r?\n/).forEach((row, sequence) => {
+  if (sequence) carrier.append(document.createElement("br"));
+  carrier.append(row);
+ });
+ return carrier.innerHTML;
+}
+
+function showComposeFormat() {
+ const html = composeFormat.value === "html";
+ richEditor.hidden = !html;
+ plainEditor.hidden = html;
+ composeTools.hidden = !html;
+ if (!html) closeComposeLink();
+}
+
+function closeComposeLink() {
+ composeLink.hidden = true;
+ composeLinkUrl.disabled = true;
+ composeLinkUrl.setCustomValidity("");
+}
+
+composeFormat.addEventListener("change", () => {
+ if (composeFormat.value === "duz") {
+  plainEditor.value = lastPlainText = plainText(richEditor);
+ } else if (plainEditor.value !== lastPlainText) {
+  richEditor.innerHTML = htmlText(plainEditor.value);
+ }
+ editorChoice = undefined;
+ showComposeFormat();
+});
+
+document.addEventListener("selectionchange", () => {
+ if (!composeDialog.open || richEditor.hidden) return;
+ const selection = getSelection();
+ if (!selection?.rangeCount || !richEditor.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
+ editorChoice = selection.getRangeAt(0).cloneRange();
+ for (const button of composeTools.querySelectorAll("[aria-pressed]")) {
+  button.setAttribute("aria-pressed", String(document.queryCommandState(button.dataset.format)));
+ }
+});
+
+function focusEditor() {
+ richEditor.focus();
+ if (!editorChoice || !richEditor.contains(editorChoice.commonAncestorContainer)) return;
+ const selection = getSelection();
+ selection.removeAllRanges();
+ selection.addRange(editorChoice);
+}
+
+composeTools.addEventListener("pointerdown", event => { if (event.target.closest("button")) event.preventDefault(); });
+composeTools.addEventListener("click", event => {
+ const command = event.target.closest("[data-format]")?.dataset.format;
+ if (!command) return;
+ if (command === "createLink") {
+  composeLink.hidden = false;
+  composeLinkUrl.disabled = false;
+  composeLinkUrl.value = "";
+  composeLinkUrl.focus();
+  return;
+ }
+ focusEditor();
+ document.execCommand(command);
+});
+composeLink.querySelector("[data-connect]").addEventListener("click", () => {
+ const address = URL.parse(composeLinkUrl.value);
+ if (!address || !["https:", "http:", "mailto:"].includes(address.protocol)) {
+  composeLinkUrl.setCustomValidity(t("web-invalid-link"));
+  composeLinkUrl.reportValidity();
+  return;
+ }
+ closeComposeLink();
+ focusEditor();
+ if (getSelection().isCollapsed) {
+  const anchor = document.createElement("a");
+  anchor.href = anchor.textContent = address.href;
+  document.execCommand("insertHTML", false, anchor.outerHTML);
+ } else {
+  document.execCommand("createLink", false, address.href);
+ }
+});
+composeLinkUrl.addEventListener("input", () => composeLinkUrl.setCustomValidity(""));
+composeLinkUrl.addEventListener("keydown", event => {
+ if (!["Enter", "Escape"].includes(event.key)) return;
+ event.preventDefault();
+ composeLink.querySelector(event.key === "Enter" ? "[data-connect]" : "[data-disconnect]").click();
+});
+composeLink.querySelector("[data-disconnect]").addEventListener("click", () => {
+ closeComposeLink();
+ focusEditor();
+});
+richEditor.addEventListener("paste", event => {
+ event.preventDefault();
+ document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+});
+richEditor.addEventListener("drop", event => {
+ event.preventDefault();
+ if (event.dataTransfer.files.length) {
+  localAttachments.push(...event.dataTransfer.files);
+  showAttachments();
+ } else {
+  document.execCommand("insertText", false, event.dataTransfer.getData("text/plain"));
+ }
+});
+
+function showAttachments() {
+ composeAttachments.replaceChildren();
+ for (const [list, ad] of [[sourceAttachments, "ad"], [localAttachments, "name"]]) {
+  list.forEach((file, index) => {
+   const row = document.createElement("li");
+   const remove = document.createElement("button");
+   remove.type = "button";
+   remove.className = "button";
+   remove.textContent = t("web-remove");
+   remove.setAttribute("aria-label", t("web-remove-attachment", { file: file[ad] }));
+   remove.addEventListener("click", () => {
+    list.splice(index, 1);
+    showAttachments();
+    (composeAttachments.querySelector("button") || document.getElementById("compose-attach")).focus();
+   });
+   row.append(file[ad], remove);
+   composeAttachments.append(row);
+  });
+ }
+}
+document.getElementById("compose-attach").addEventListener("click", () => composeFile.click());
+composeFile.addEventListener("change", () => {
+ localAttachments.push(...composeFile.files);
+ composeFile.value = "";
+ showAttachments();
+});
+
+function selectedSender() {
+ return composeForm.elements.kimden.selectedOptions[0]?.dataset.address || "";
+}
+function selectedMailbox() {
+ return composeForm.elements.kimden.selectedOptions[0]?.dataset.account || "";
+}
+function updateSenderState() {
+ const sender = composeForm.elements.kimden;
+ sender.disabled = sourcePending || (senderLimited && sender.options.length === 2 && Boolean(sender.value));
+ composeDialog.querySelector(".note").textContent = selectedSender();
+}
+function fillSenders(options, account, preferred) {
+ const sender = composeForm.elements.kimden;
+ sender.replaceChildren(new Option(t("web-select-sender"), ""));
+ const groups = new Map();
+ for (const address of options) {
+  if (senderLimited && address.hesap !== account) continue;
+  if (!address.gonderebilir && address.adres !== address.hesap) continue;
+  const mainAddress = address.hesap === address.adres;
+  const key = mainAddress ? address.hesap : JSON.stringify([address.hesap, address.adres]);
+  const option = new Option(address.gonderebilir ? address.adres : t("web-receive-only-address", { address: address.adres }), key);
+  option.dataset.account = address.hesap;
+  option.dataset.address = address.adres;
+  if (!groups.has(address.hesap)) {
+   const group = document.createElement("optgroup");
+   group.label = address.hesap;
+   sender.append(group);
+   groups.set(address.hesap, group);
+  }
+  groups.get(address.hesap).append(option);
+  if (address.hesap === account && address.adres === preferred) sender.value = key;
+ }
+ updateSenderState();
+}
+function readSignature() {
+ try { composeForm.elements.imza.value = (localStorage.getItem("plurimail.signature:" + selectedSender()) ?? localStorage.getItem("imza:" + selectedSender())) || ""; } catch (_) {}
+}
+function prepareText(account, sinirli) {
+ sourceRequest?.abort();
+ sourcePending = false;
+ draftBodyPending = false;
+ senderLimited = sinirli;
+ textSource = undefined;
+ sourceAttachments = [];
+ localAttachments = [];
+ quoteLines = [];
+ editorChoice = undefined;
+ lastPlainText = "";
+ composeForm.reset();
+ richEditor.replaceChildren();
+ composeQuote.open = false;
+ composeQuote.hidden = true;
+ composeQuote.querySelector(".message").replaceChildren();
+ composeOptions.open = false;
+ closeComposeLink();
+ composeForm.elements.kime.readOnly = false;
+ composeForm.elements.kopya.readOnly = false;
+ for (const button of composeTools.querySelectorAll("[aria-pressed]")) button.setAttribute("aria-pressed", "false");
+ showAttachments();
+ composeForm.elements.hesap.value = account;
+ senderNote.textContent = "";
+ const multiple = sendingAddresses.some(address => address.hesap === account && address.adres !== account && address.gonderebilir);
+ fillSenders(sendingAddresses, account, sinirli && multiple ? null : account);
+ composeNote.textContent = "";
+ composeNote.classList.remove("error");
+ draftBodyRetry.hidden = true;
+ draftBodyRetry.onclick = null;
+ draftBodyRetry.textContent = t("web-reopen-draft");
+ discardDraft.textContent = discardDraftText;
+ discardDraft.hidden = true;
+ readSignature();
+}
+function openCompose(heading, fields = {}, account = context(openUrl).hesap, option = {}) {
+ if (!allAccounts.length || composeDialog.open) return false;
+ prepareText(account || (allAccounts.length === 1 ? allAccounts[0] : ""), Boolean(option.sinirli || fields.yanit));
+ for (const [field, value] of Object.entries(fields)) composeForm.elements[field].value = value;
+ textSource = option.kaynak;
+ sourceAttachments = option.ekler || [];
+ showAttachments();
+ if (option.alinti) {
+  composeQuote.querySelector(".message").append(option.alinti);
+  quoteLines = option.alintiSatirlari;
+  composeQuote.hidden = false;
+ }
+ showComposeFormat();
+ textStart = composeState();
+ document.getElementById("compose-heading").textContent = heading;
+ openNavigation(false, false);
+ textPosition();
+ composeDialog.showModal();
+ (option.mesajaOdaklan ? (richEditor.hidden ? plainEditor : richEditor)
+  : selectedSender() ? composeForm.elements.kime : composeForm.elements.kimden).focus();
+ return true;
+}
+composeForm.elements.kimden.addEventListener("change", function () {
+ senderNote.textContent = "";
+ updateSenderState();
+ readSignature();
+});
+composeForm.elements.imza.addEventListener("change", function () {
+ if (!selectedSender()) return;
+ try { localStorage.setItem("plurimail.signature:" + selectedSender(), this.value); } catch (_) {}
+});
+
+function composeData(button) {
+ const form = new FormData(composeForm);
+ if (button) form.set(button.name, button.value);
+ const html = composeFormat.value === "html";
+ const body = html ? plainText(richEditor) : plainEditor.value.trimEnd();
+ const signature = form.get("imza").trim();
+ const quote = composeQuote.querySelector(".message");
+ const quoteText = composeQuote.hidden ? "" : plainText(quote);
+ const quoteBody = textSource?.islem === "ilet" ? quoteText : quoteText.split("\n").map(row => "> " + row).join("\n");
+ const quotePlain = composeQuote.hidden ? "" : quoteLines.join("\n") + "\n\n" + quoteBody;
+ form.set("govde", [body, signature && "-- \n" + signature, quotePlain].filter(Boolean).join("\n\n"));
+ if (html) {
+  const quoteHtml = composeQuote.hidden ? "" : "<blockquote><p>" + htmlText(quoteLines.join("\n")) + "</p>" + quote.innerHTML + "</blockquote>";
+  form.set("govde_html", [richEditor.innerHTML, signature && "<p>" + htmlText("-- \n" + signature) + "</p>", quoteHtml].filter(Boolean).join("<br>"));
+ }
+ form.delete("ek");
+ for (const file of [...localAttachments, ...composeFile.files]) form.append("ek", file);
+ if (textSource) form.set("kaynak", JSON.stringify(textSource));
+ for (const file of sourceAttachments) form.append("kaynak_ek", file.id);
+ form.set("hesap", selectedMailbox());
+ form.set("kimden", selectedSender());
+ return form;
+}
+
+function composeState() {
+ const fields = Object.fromEntries(["kimden", "kime", "kopya", "gizli", "konu", "imza", "bicim"].map(field => [field, composeForm.elements[field].value]));
+ return {
+  ...fields, bildirim: readReceipt.checked,
+  govde: composeFormat.value === "html" ? richEditor.innerHTML : plainEditor.value,
+  ekler: JSON.stringify([sourceAttachments.map(file => file.id), [...localAttachments, ...composeFile.files].map(file => [file.name, file.size, file.lastModified])]),
+ };
+}
+
+function updateComposeTools() {
+ for (const tool of composeDialog.querySelectorAll("menu button")) {
+   const sourceRequired = ["gonder", "taslak"].includes(tool.name) || tool.id === "compose-attach";
+   tool.disabled = sending || ((sourcePending || draftBodyPending) && sourceRequired)
+    || (sourcePending && tool === draftBodyRetry);
+ }
+}
+
+function saveDraft() {
+  if (sending) return true;
+   if (draftBodyPending) return false;
+  const state = composeState();
+  if (!Object.keys(state).some(field => state[field] !== textStart?.[field])) return false;
+  if (sourcePending) {
+   composeNote.textContent = t("web-loading-recipients");
+   discardDraft.hidden = false;
+   return true;
+  }
+  discardDraft.hidden = false;
+  composeForm.requestSubmit(composeForm.elements.taslak);
+  return true;
+}
+composeDialog.addEventListener("cancel", function (event) {
+  if (saveDraft()) event.preventDefault();
+});
+composeDialog.addEventListener("close", () => {
+ sourceRequest?.abort();
+ sourcePending = false;
+ updateComposeTools();
+});
+discardDraft.addEventListener("click", () => composeDialog.close());
+composeForm.addEventListener("submit", trackMailOperation(async function (event) {
+ event.preventDefault();
+  if (sending || sourcePending || draftBodyPending) return;
+ if (!selectedSender()) {
+  composeForm.elements.kimden.reportValidity();
+  return;
+ }
+ const button = event.submitter;
+ const draft = button?.name === "taslak";
+ const form = composeData(button);
+ sending = true;
+  updateComposeTools();
+ composeNote.classList.remove("error");
+ composeNote.textContent = draft ? t("web-saving-draft") : t("web-sending-message");
+ try {
+  const response = await mailRequest("/gonder", { method: "POST", headers: { Accept: "application/json" }, body: form });
+  const { sonuc: result, id } = await response.json().catch(() => ({}));
+  if (["gitti", "kopyasiz", "kopya_inceleme", "taslak", "sirada", "izin_gerekli"].includes(result)) {
+   composeForm.reset();
+   composeDialog.close();
+   const text = sendingText(result);
+   notify(text, result === "izin_gerekli" ? "hata" : result === "gitti" || result === "taslak" ? "basari" : "bilgi");
+   if (id && (result === "sirada" || result === "kopyasiz")) void trackSending(id, result);
+   return;
+  }
+   composeNote.textContent = sendingText(result)
+    || (draft ? t("web-save-draft-failed") : t("web-send-not-confirmed"));
+   if (result === "taslak_hedef_yok") {
+    const anchor = document.createElement("a");
+     anchor.href = `/ayar/klasorler?hesap=${encodeURIComponent(selectedMailbox())}`;
+    anchor.target = "_blank";
+    anchor.textContent = t("web-folder-settings");
+    composeNote.append(anchor);
+   }
+ } catch (_) {
+  composeNote.textContent = draft ? t("web-save-draft-failed") : t("web-send-connection-lost");
+ } finally {
+  sending = false;
+   updateComposeTools();
+ }
+ composeNote.classList.add("error");
+ if (draft) discardDraft.hidden = false;
+ composeNote.scrollIntoView({ block: "nearest" });
+}));
+function sendingText(result) {
+ const key = Object.hasOwn(plurimailLocale.sendResults, result) && plurimailLocale.sendResults[result];
+ return key ? t(key) : "";
+}
+const trackSending = trackMailOperation(async (id, previous) => {
+ for (let kind = 0; kind < 24; kind++) {
+  await new Promise(tamam => setTimeout(tamam, 2500));
+  const response = await mailRequest(`/gonder/${encodeURIComponent(id)}`).catch(() => null);
+  if (!response?.ok) continue;
+  const { sonuc: result } = await response.json().catch(() => ({}));
+  if (result !== previous && sendingText(result)) {
+   notify(sendingText(result), ["belirsiz", "kaldi", "izin_gerekli"].includes(result) ? "hata" : "bilgi");
+   previous = result;
+  }
+  if (["gitti", "kopya_inceleme", "belirsiz", "kaldi", "izin_gerekli"].includes(result)) return;
+ }
+});
+
+function sourceIdentity(operation) {
+  if (navigating) return null;
+  const message = messageIdentity(readingData());
+  return message ? { ...jsonMessageFields(message), islem: operation } : null;
+}
+
+function collectSendableImages(body) {
+ for (const image of body.querySelectorAll("img")) {
+  const src = image.getAttribute("src") || "";
+  if (!/^(https?:|data:image\/)/i.test(src)) image.replaceWith(document.createTextNode(image.alt || ""));
+ }
+}
+
+async function readSourceInfo(source, tamamla, hataMetni) {
+ sourceRequest = new AbortController();
+ const { signal } = sourceRequest;
+ sourcePending = true;
+ updateSenderState();
+ updateComposeTools();
+ composeNote.textContent = source.islem === "taslak" ? t("web-opening-draft") : t("web-loading-recipients");
+  composeNote.classList.remove("error");
+ try {
+  const response = await fetch("/yazi-kaynak?" + new URLSearchParams(source), { signal, cache: "no-store" });
+  if (signal.aborted || !matches(response) || !response.ok) throw new Error();
+  const info = await response.json();
+  if (signal.aborted || !composeDialog.open) return;
+  if (plurimailLocale.outdated) throw new Error();
+  composeNote.textContent = "";
+   tamamla(info);
+ } catch (_) {
+  if (!signal.aborted) {
+   composeNote.textContent = plurimailLocale.outdated ? t("web-language-changed") : hataMetni;
+   composeNote.classList.add("error");
+  }
+ } finally {
+  if (!signal.aborted) {
+   sourcePending = false;
+   updateSenderState();
+   composeForm.elements.kime.readOnly = false;
+   composeForm.elements.kopya.readOnly = false;
+   updateComposeTools();
+  }
+ }
+}
+
+function openFromSource(operation) {
+ const source = sourceIdentity(operation);
+ const original = document.getElementById("original");
+ const reading = document.querySelector(readingSelector);
+ if (!source || !original || composeDialog.open) return;
+ const { subject, from, to, date: oldDate, dateDisplay } = original.dataset;
+ const date = dateDisplay ?? oldDate;
+ const body = reading.querySelector(":scope > .message:not([data-body-missing])");
+ if (!body) {
+  notify(t("web-retry-after-source"), "hata");
+  return;
+ }
+ const quote = body.cloneNode(true);
+ collectSendableImages(quote);
+ const forward = operation === "ilet";
+ const heading = forward ? t("web-forward") : operation === "tum" ? t("web-reply-all") : t("web-reply");
+ const prefix = forward ? /^(fwd?|fw):\s*/i : /^re:\s*/i;
+ const fields = {
+  konu: prefix.test(subject) ? subject : (forward ? "Fwd: " : "Re: ") + subject,
+  bicim: body.classList.contains("plain-message") ? "duz" : "html",
+ };
+ const option = { kaynak: source, alinti: quote, mesajaOdaklan: !forward };
+ if (forward) {
+  option.alintiSatirlari = [t("web-forwarded-message"), t("web-forward-from", { sender: from }), t("web-forward-date", { date }), t("web-forward-subject", { subject }), t("web-forward-to", { recipients: to })];
+  option.ekler = [...reading.querySelectorAll(":scope > .mail-subject .attachments [data-attachment-id]")].map(anchor => ({
+   id: anchor.dataset.attachmentId, ad: anchor.querySelector("bdi")?.textContent ?? anchor.download,
+  }));
+ } else {
+  option.alintiSatirlari = [t(date ? "web-reply-quote" : "web-reply-quote-without-date", { date, sender: from })];
+  Object.assign(fields, { yanit: source.mektup, yanit_klasor: source.klasor, yanit_gecerlilik: source.gecerlilik });
+ }
+ if (!openCompose(heading, fields, source.hesap, option) || forward) return;
+ composeForm.elements.kime.readOnly = true;
+ composeForm.elements.kopya.readOnly = true;
+ void readSourceInfo(source, info => {
+  fillSenders(info.gonderenler, source.hesap, info.gonderen);
+  if (!info.gonderen) {
+   const candidates = info.gonderen_adaylari?.length ? " " + t("web-sender-candidates", { addresses: new Intl.ListFormat(plurimailLocale.lang).format(info.gonderen_adaylari) }) : "";
+   senderNote.textContent = t("web-delivery-address-unknown") + candidates;
+  } else if (info.gonderen !== source.hesap) {
+   senderNote.textContent = t("web-delivered-to", { address: info.gonderen });
+  }
+  textStart.kimden = composeForm.elements.kimden.value;
+  if (composeForm.elements.imza.value === textStart.imza) {
+   readSignature();
+   textStart.imza = composeForm.elements.imza.value;
+  }
+  composeForm.elements.kime.value = textStart.kime = info.kime;
+  composeForm.elements.kopya.value = textStart.kopya = info.kopya;
+  if (info.kopya) composeOptions.open = true;
+ }, t("web-reply-addresses-failed"));
+}
+window.reply = () => openFromSource("yanit");
+window.replyAll = () => openFromSource("tum");
+window.forward = () => openFromSource("ilet");
+
+function openDraft() {
+ const source = sourceIdentity("taslak");
+ if (!source || !openCompose(t("web-edit-draft"), {}, source.hesap, { sinirli: true })) return;
+ const content = composeDialog.querySelector(".compose-content");
+ content.inert = true;
+  draftBodyPending = true;
+  const load = (retry = false) => {
+   draftBodyRetry.hidden = true;
+   const request = readSourceInfo(retry ? { ...source, tekrar: 1 } : source, info => {
+    if (info.govde_durumu !== undefined && info.govde_durumu !== "content") {
+     sourceAttachments = info.ekler;
+     showAttachments();
+     composeNote.textContent = info.govde_uyari || t("web-draft-body-unreadable");
+     composeNote.classList.add("error");
+     draftBodyRetry.textContent = info.govde_tekrar;
+     discardDraft.textContent = info.govde_vazgec;
+     return;
+    }
+    fillSenders(info.gonderenler, source.hesap, info.gonderen);
+    if (!info.gonderen) senderNote.textContent = t("web-draft-sender-changed");
+    for (const field of ["kime", "kopya", "gizli", "konu", "bicim"]) composeForm.elements[field].value = info[field];
+    readReceipt.checked = info.bildirim;
+    composeForm.elements.imza.value = "";
+    richEditor.innerHTML = info.govde_html;
+    collectSendableImages(richEditor);
+    const pre = richEditor.firstElementChild;
+    if (info.bicim === "duz") {
+     plainEditor.value = pre?.matches("pre") ? pre.textContent.replace(/\r?\n$/, "") : plainText(richEditor);
+     richEditor.innerHTML = htmlText(plainEditor.value);
+     lastPlainText = plainEditor.value;
+    }
+    textSource = source;
+    sourceAttachments = info.ekler;
+    composeOptions.open = Boolean(info.kopya || info.gizli || info.bildirim);
+    showAttachments();
+    showComposeFormat();
+    textStart = composeState();
+    content.inert = false;
+    draftBodyPending = false;
+    discardDraft.hidden = true;
+    (richEditor.hidden ? plainEditor : richEditor).focus();
+   }, t("web-open-draft-failed"));
+   const controller = sourceRequest;
+   void request.finally(() => {
+    if (sourceRequest === controller && !controller.signal.aborted && draftBodyPending && composeDialog.open) {
+     draftBodyRetry.hidden = false;
+     discardDraft.hidden = false;
+     draftBodyRetry.focus();
+    }
+   });
+  };
+  draftBodyRetry.onclick = () => load(true);
+  load();
+}
+composeDialog.addEventListener("close", () => { composeDialog.querySelector(".compose-content").inert = false; });
+readingPanel.addEventListener("click", event => { if (event.target.closest("[data-open-draft]")) openDraft(); });
+document.addEventListener("keydown", function (event) {
+ if (document.querySelector("dialog[open]")) return;
+ if (event.key === "Escape") {
+  const menu = Array.from(document.querySelectorAll("details[open]")).find(detay => detay.querySelector(".menu"));
+  if (menu) {
+   menu.open = false;
+   menu.querySelector("summary").focus();
+  } else if (shell.dataset.navigation === "true") openNavigation(false);
+  return;
+ }
+ if (event.target.closest("input, textarea, select") || event.ctrlKey || event.metaKey || event.altKey) return;
+ const list = rows();
+ const sequence = list.findIndex(link => link.getAttribute("aria-current") === "true");
+ if (event.key === "j" || event.key === "k") {
+  const next = list[Math.max(0, Math.min(list.length - 1, sequence + (event.key === "j" ? 1 : -1)))];
+  if (next) next.click();
+ }
+ if (event.key === "e") acts.querySelector("[data-action=arsiv]").click();
+ if (event.key === "r") window.reply();
+});
+async function openFirstReading() {
+ const operation = openUrl.searchParams.get("yaz");
+ if (operation) {
+  openUrl.searchParams.delete("yaz");
+  history.replaceState(history.state, "", openUrl);
+ }
+ if (document.querySelector("[data-load-body]")) {
+  const reading = readingData();
+  if (reading) await navigate(messageUrl(openUrl, messageIdentity(reading)), "reading", "pop");
+ }
+ if (operation === "new" || operation === "yeni") openCompose(t("web-new-message"));
+ if (["yanit", "tum", "ilet"].includes(operation)) openFromSource(operation);
+ if (operation === "taslak" && readingPanel.querySelector("[data-open-draft]")) openDraft();
+}
+void openFirstReading();
+
+let sendingAccount = false;
+async function mailRequest(address, ayar) {
+ const reply = await fetch(address, ayar);
+ matches(reply);
+ return reply;
+}
+function trackMailOperation(operation) {
+ return async (...fields) => {
+  mailOperationCount++;
+  try {
+   return await operation(...fields);
+  } finally {
+   mailOperationCount--;
+   plurimailLocale.check();
+  }
+ };
+}
+const languageWarning = document.getElementById("language-warning");
+function showLanguageWarning(text) {
+ for (const warning of document.querySelectorAll("[data-language-warning]")) warning.hidden = true;
+ languageWarning.hidden = true;
+ if (!text) return;
+ const windowEl = document.querySelector("dialog[open]");
+ if (windowEl) {
+  let notice = windowEl.querySelector("[data-language-warning]");
+  if (!notice) {
+   notice = document.createElement("p");
+   notice.className = "form-note";
+   notice.dataset.languageWarning = "";
+   notice.setAttribute("role", "status");
+   windowEl.prepend(notice);
+  }
+  notice.textContent = text;
+  notice.hidden = false;
+ } else {
+  languageWarning.textContent = text;
+  languageWarning.hidden = false;
+ }
+}
+plurimailLocale.watch(() => {
+ const address = new URL("/", location.origin);
+ address.search = location.search;
+ address.searchParams.delete("sonuc");
+ location.replace(address);
+},
+ () => mailOperationCount > 0 || navigating || sourcePending || sendingAccount || Boolean(notice.textContent)
+    || Boolean(document.querySelector("dialog[open]")),
+ showLanguageWarning);
+window.addEventListener("pageshow", () => { sendingAccount = false; });
+for (const windowEl of document.querySelectorAll("dialog")) {
+ windowEl.addEventListener("close", () => setTimeout(plurimailLocale.check, 0));
+}
+for (const form of [discoverForm, connectForm, oauthForm]) {
+ form?.addEventListener("submit", event => { if (!event.defaultPrevented) sendingAccount = true; });
+}
+</script>
+<div id="root" hidden></div>
+<script type="application/json" id="mailbox-data">{{mailbox-json}}</script>
+</body>
+</html>

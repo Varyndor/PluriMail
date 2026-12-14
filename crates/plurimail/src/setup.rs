@@ -12,7 +12,7 @@ use tokio::sync::{OnceCell, Semaphore};
 
 static PASSWORD_WORK: OnceLock<Semaphore> = OnceLock::new();
 
-#[cfg(all(windows, feature = "masaustu"))]
+#[cfg(all(windows, feature = "desktop"))]
 fn windows_user_sid() -> Result<String, String> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::ptr::null_mut;
@@ -57,7 +57,7 @@ fn windows_user_sid() -> Result<String, String> {
     }
 }
 
-#[cfg(all(windows, feature = "masaustu"))]
+#[cfg(all(windows, feature = "desktop"))]
 pub fn private_windows_directory(path: &Path, allow_existing: bool) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::MetadataExt;
@@ -178,6 +178,32 @@ pub struct Setup {
     runtime: Option<AtomicBool>,
 }
 
+pub(crate) enum SetupError {
+    PasswordMismatch,
+    AlreadyInstalled,
+    InvalidPassword,
+    Busy,
+    Internal(String),
+}
+
+impl From<String> for SetupError {
+    fn from(message: String) -> Self {
+        Self::Internal(message)
+    }
+}
+
+impl SetupError {
+    fn message(self) -> String {
+        match self {
+            Self::PasswordMismatch => "parolalar aynı değil".into(),
+            Self::AlreadyInstalled => "kurulum tamamlanmış".into(),
+            Self::InvalidPassword => "giriş olmadı".into(),
+            Self::Busy => "parola işlemleri yoğun".into(),
+            Self::Internal(message) => message,
+        }
+    }
+}
+
 impl Setup {
     pub fn database_url(&self) -> &str {
         &self.url
@@ -215,7 +241,7 @@ impl Setup {
         self.pool.get_or_try_init(|| crate::db::pool(&self.url)).await
     }
 
-    #[cfg(feature = "masaustu")]
+    #[cfg(feature = "desktop")]
     pub async fn close_pool(&self) {
         if let Some(pool) = self.pool.get() {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), pool.close()).await;
@@ -231,11 +257,15 @@ impl Setup {
     }
 
     pub async fn create(&self, first: &str, second: &str) -> Result<(), String> {
+        self.create_checked(first, second).await.map_err(SetupError::message)
+    }
+
+    pub(crate) async fn create_checked(&self, first: &str, second: &str) -> Result<(), SetupError> {
         if first != second || first.is_empty() {
-            return Err("parolalar aynı değil".to_string());
+            return Err(SetupError::PasswordMismatch);
         }
         if self.has_user().await? {
-            return Err("kurulum tamamlanmış".into());
+            return Err(SetupError::AlreadyInstalled);
         }
         let password = first.to_owned();
         let salt_bytes = {
@@ -246,7 +276,7 @@ impl Setup {
         let salt = SaltString::encode_b64(&salt_bytes).map_err(|_| "tuz üretilemedi".to_string())?;
         let hash = password_work(move || {
             Argon2::default().hash_password(password.as_bytes(), &salt)
-                .map(|hash| hash.to_string()).map_err(|_| "özet yazılamadı".into())
+                .map(|hash| hash.to_string()).map_err(|_| SetupError::Internal("özet yazılamadı".into()))
         }).await?;
         let mut tx = self.pool().await?.begin().await.map_err(|_| "kurulum açılamadı".to_string())?;
         crate::backup::protect_files(&mut tx).await?;
@@ -257,19 +287,21 @@ impl Setup {
             .execute(&mut *tx)
             .await
             .map_err(|_| "özet yazılamadı".to_string())?;
-        if inserted.rows_affected() == 0 { return Err("kurulum tamamlanmış".into()); }
+        if inserted.rows_affected() == 0 { return Err(SetupError::AlreadyInstalled); }
         let key_path = self.root.join("key");
         if !key_path.exists() {
             let accounts: bool = sqlx::query_scalar("select exists (select 1 from account)")
                 .fetch_one(&mut *tx).await.map_err(|_| "hesaplar doğrulanamadı".to_string())?;
-            if accounts || self.root.join("db.vault").exists() { return Err("mevcut kasa anahtarı yok".into()); }
+            if accounts || self.root.join("db.vault").exists() {
+                return Err(SetupError::Internal("mevcut kasa anahtarı yok".into()));
+            }
             std::fs::create_dir_all(&self.root).map_err(|_| "dizin açılamadı".to_string())?;
             let mut key = [0u8; 32];
             getrandom::fill(&mut key).map_err(|_| "anahtar üretilemedi".to_string())?;
             write_secret_once(&key_path, &key)?;
         }
         Self::key(&self.root)?;
-        tx.commit().await.map_err(|_| "kurulum tamamlanamadı".into())
+        tx.commit().await.map_err(|_| SetupError::Internal("kurulum tamamlanamadı".into()))
     }
 
     pub fn url(&self) -> &str {
@@ -321,13 +353,20 @@ impl Setup {
     }
 
     pub async fn unlock(&self, password: &str) -> Result<(), String> {
+        self.unlock_checked(password).await.map_err(SetupError::message)
+    }
+
+    pub(crate) async fn unlock_checked(&self, password: &str) -> Result<(), SetupError> {
         Self::key(&self.root)?;
         let stored = hash_of(self).await?;
         let password = password.to_owned();
         password_work(move || {
             let parsed = PasswordHash::new(stored.trim()).map_err(|_| "özet okunamadı".to_string())?;
             Argon2::default().verify_password(password.as_bytes(), &parsed)
-                .map_err(|_| "giriş olmadı".to_string())
+                .map_err(|error| match error {
+                    argon2::password_hash::Error::Password => SetupError::InvalidPassword,
+                    _ => SetupError::Internal("giriş olmadı".into()),
+                })
         }).await
     }
 
@@ -342,7 +381,7 @@ impl Setup {
         crate::vault::Vault::new(&Self::key(root)?).open(stored.trim())
     }
 
-    #[cfg(feature = "masaustu")]
+    #[cfg(feature = "desktop")]
     pub fn prepare_desktop_vault(root: &Path, password: &str) -> Result<(), String> {
         std::fs::create_dir(root).map_err(|_| "Kasa dizini oluşturulamadı.")?;
         let mut key = [0u8; 32];
@@ -352,7 +391,7 @@ impl Setup {
         write_secret_once(&root.join("db.vault"), encrypted.as_bytes())
     }
 
-    #[cfg(feature = "masaustu")]
+    #[cfg(feature = "desktop")]
     pub fn reseal_desktop_vault(root: &Path, password: &str) -> Result<(), String> {
         let sealed = crate::vault::Vault::new(&Self::key(root)?).seal(password)?;
         let mut file = tempfile::NamedTempFile::new_in(root).map_err(|_| "Hedef veritabanı kasası açılamadı.")?;
@@ -382,11 +421,11 @@ impl Setup {
     }
 }
 
-async fn password_work<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+async fn password_work<T: Send + 'static>(work: impl FnOnce() -> Result<T, SetupError> + Send + 'static) -> Result<T, SetupError> {
     let permit = PASSWORD_WORK.get_or_init(|| Semaphore::new(2)).try_acquire()
-        .map_err(|_| "parola işlemleri yoğun".to_string())?;
+        .map_err(|_| SetupError::Busy)?;
     tokio::task::spawn_blocking(move || { let _permit = permit; work() })
-        .await.map_err(|_| "parola işlemi tamamlanamadı".to_string())?
+        .await.map_err(|_| SetupError::Internal("parola işlemi tamamlanamadı".into()))?
 }
 
 fn vault_of(setup: &Setup) -> Result<crate::vault::Vault, String> {

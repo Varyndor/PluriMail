@@ -9,8 +9,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
-use crate::mailbox::{Box, RemoteFlags, SyncLetter};
-use crate::session::{Login, Security, Session};
+use crate::locale::Language;
+use crate::mailbox::{BodyState, Box, RemoteFlags, SyncLetter};
+use crate::session::{ImapError, Login, Security, Session};
 
 pub struct Progress {
     pub total: i64,
@@ -250,14 +251,19 @@ pub(crate) async fn sync_flags<T: crate::session::ImapTransport>(
 
 pub(crate) struct FetchedBody {
     pub html: String,
+    pub state: BodyState,
     pub parts: Vec<crate::mime::RemotePart>,
 }
 
-const BODY_TOO_LARGE: &str = "<p>İleti gövdesi boyut sınırını aşıyor.</p>";
-const BODY_UNREADABLE: &str = "<p>Bu iletinin okunabilir metin bölümü yok.</p>";
-
-pub(crate) fn body_can_retry(body: &str) -> bool {
-    matches!(body, BODY_TOO_LARGE | BODY_UNREADABLE)
+impl FetchedBody {
+    fn new(html: Option<String>, too_large: bool, parts: Vec<crate::mime::RemotePart>) -> Self {
+        let (html, state) = match html {
+            Some(html) => (html, BodyState::Content),
+            None if too_large => (BodyState::TOO_LARGE_HTML.into(), BodyState::TooLarge),
+            None => (BodyState::UNREADABLE_HTML.into(), BodyState::Unreadable),
+        };
+        Self { html, state, parts }
+    }
 }
 
 pub(crate) async fn body_selected<T: crate::session::ImapTransport>(
@@ -293,7 +299,8 @@ pub(crate) async fn body_selected<T: crate::session::ImapTransport>(
                 continue;
             }
             if part.octets == 0 { continue; }
-            let Some(rows) = part_chunk(session, uid, &part.section, 0, part.octets).await? else {
+            let data = part_chunk(session, uid, &part.section, 0, part.octets).await?;
+            let Some(rows) = data.filter(|bytes| bytes.len() == part.octets as usize) else {
                 unavailable = true;
                 continue;
             };
@@ -304,18 +311,19 @@ pub(crate) async fn body_selected<T: crate::session::ImapTransport>(
             }
         }
         if html.is_none() && unavailable { return Ok(None); }
-        let html = html.unwrap_or_else(|| if too_large { BODY_TOO_LARGE.into() } else { BODY_UNREADABLE.into() });
         parts.retain(|part| part.name.is_some() || part.cid.is_some() || !part.kind.starts_with("text/"));
-        return Ok(Some(FetchedBody { html, parts }));
+        return Ok(Some(FetchedBody::new(html, too_large, parts)));
     }
     if total.is_some_and(|size| size > limit) {
-        return Ok(Some(FetchedBody { html: BODY_TOO_LARGE.into(), parts: Vec::new() }));
+        return Ok(Some(FetchedBody::new(None, true, Vec::new())));
     }
     let raw = part_chunk(session, uid, "", 0, limit.saturating_add(1)).await?;
-    Ok(raw.map(|raw| FetchedBody {
-        html: if raw.len() > limit as usize { BODY_TOO_LARGE.into() }
-              else { crate::mime::pack_bytes(&raw) },
-        parts: Vec::new(),
+    Ok(raw.filter(|bytes| !bytes.is_empty() && total.is_none_or(|size| bytes.len() >= size as usize)).and_then(|raw| {
+        if raw.len() > limit as usize {
+            return Some(FetchedBody::new(None, true, Vec::new()));
+        }
+        let packed = crate::mime::pack_bytes(&raw);
+        (!packed.is_empty()).then(|| FetchedBody::new(Some(packed), false, Vec::new()))
     }))
 }
 
@@ -345,7 +353,16 @@ async fn part_chunk<T: crate::session::ImapTransport>(
     Ok(data.filter(|_| accepted))
 }
 
-pub(crate) async fn compose_headers(login: &Login, folder: &str, validity: i64, uid: i64) -> Result<String, &'static str> {
+#[derive(Debug)]
+pub(crate) enum PartError {
+    Connection,
+    Missing,
+    File,
+    TooLarge,
+    ValidityChanged,
+}
+
+pub(crate) async fn compose_headers(login: &Login, folder: &str, validity: i64, uid: i64) -> Result<String, PartError> {
     use async_imap::imap_proto::{MessageSection, SectionPath};
     let mut session = examine_at(login, folder, validity).await?;
     let command = format!("UID FETCH {uid} (UID BODY.PEEK[HEADER.FIELDS (REPLY-TO BCC IN-REPLY-TO REFERENCES DISPOSITION-NOTIFICATION-TO X-PLURIMAIL-FORMAT X-ORIGINAL-TO DELIVERED-TO X-ENVELOPE-TO)])");
@@ -360,15 +377,15 @@ pub(crate) async fn compose_headers(login: &Login, folder: &str, validity: i64, 
                 if bytes.len() <= 65536 { headers = Some(String::from_utf8_lossy(bytes).into_owned()); }
             }
         }
-    }).await.map_err(|_| "bağlantı")?;
-    headers.filter(|_| accepted).ok_or("bölüm")
+    }).await.map_err(|_| PartError::Connection)?;
+    headers.filter(|_| accepted).ok_or(PartError::Missing)
 }
 
-async fn examine_at(login: &Login, folder: &str, validity: i64) -> Result<async_imap::Session<std::boxed::Box<dyn crate::session::ImapTransport>>, &'static str> {
-    let mut session = crate::session::connect_login(login).await.map_err(|_| "bağlantı")?;
+async fn examine_at(login: &Login, folder: &str, validity: i64) -> Result<async_imap::Session<std::boxed::Box<dyn crate::session::ImapTransport>>, PartError> {
+    let mut session = crate::session::connect_login(login).await.map_err(|_| PartError::Connection)?;
     let mailbox = timeout(wait(), session.examine(crate::session::encode_utf7(folder))).await
-        .map_err(|_| "bağlantı")?.map_err(|_| "bağlantı")?;
-    if mailbox.uid_validity.map(i64::from) != Some(validity) { return Err("geçerlilik"); }
+        .map_err(|_| PartError::Connection)?.map_err(|_| PartError::Connection)?;
+    if mailbox.uid_validity.map(i64::from) != Some(validity) { return Err(PartError::ValidityChanged); }
     Ok(session)
 }
 
@@ -377,8 +394,8 @@ static ATTACHMENT_CONNECTIONS: tokio::sync::Semaphore = tokio::sync::Semaphore::
 pub(crate) async fn download_part(
     login: &Login, folder: &str, validity: i64, uid: i64,
     part: &crate::mime::RemotePart, limit: u64,
-) -> Result<(tokio::fs::File, u64), &'static str> {
-    let _permit = ATTACHMENT_CONNECTIONS.acquire().await.map_err(|_| "bağlantı")?;
+) -> Result<(tokio::fs::File, u64), PartError> {
+    let _permit = ATTACHMENT_CONNECTIONS.acquire().await.map_err(|_| PartError::Connection)?;
     let mut session = examine_at(login, folder, validity).await?;
     download_selected_part(&mut session, uid, part, limit).await
 }
@@ -386,9 +403,9 @@ pub(crate) async fn download_part(
 pub(crate) async fn download_parts(
     login: &Login, folder: &str, validity: i64, uid: i64,
     parts: Vec<crate::mime::RemotePart>, remaining: &mut u64,
-) -> Result<Vec<(crate::mime::RemotePart, std::fs::File)>, &'static str> {
+) -> Result<Vec<(crate::mime::RemotePart, std::fs::File)>, PartError> {
     if parts.is_empty() { return Ok(Vec::new()); }
-    let _permit = ATTACHMENT_CONNECTIONS.acquire().await.map_err(|_| "bağlantı")?;
+    let _permit = ATTACHMENT_CONNECTIONS.acquire().await.map_err(|_| PartError::Connection)?;
     let mut session = examine_at(login, folder, validity).await?;
     let mut files = Vec::with_capacity(parts.len());
     for part in parts {
@@ -401,19 +418,19 @@ pub(crate) async fn download_parts(
 
 async fn download_selected_part<T: crate::session::ImapTransport>(
     session: &mut async_imap::Session<T>, uid: i64, part: &crate::mime::RemotePart, limit: u64,
-) -> Result<(tokio::fs::File, u64), &'static str> {
+) -> Result<(tokio::fs::File, u64), PartError> {
     use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-    if part.encoding.is_empty() && u64::from(part.octets) > limit { return Err("büyük"); }
-    let file = tokio::task::spawn_blocking(tempfile::tempfile).await.map_err(|_| "dosya")?.map_err(|_| "dosya")?;
+    if part.encoding.is_empty() && u64::from(part.octets) > limit { return Err(PartError::TooLarge); }
+    let file = tokio::task::spawn_blocking(tempfile::tempfile).await.map_err(|_| PartError::File)?.map_err(|_| PartError::File)?;
     let mut file = tokio::fs::File::from_std(file);
     let mut offset = 0;
     let mut size = 0u64;
     let mut pending: Vec<u8> = Vec::new();
     while offset < part.octets {
         let count = (part.octets - offset).min(65536);
-        let Some(bytes) = part_chunk(session, uid, &part.section, offset, count).await.map_err(|_| "bağlantı")?
-            else { return Err("bölüm"); };
-        if bytes.is_empty() { return Err("bölüm"); }
+        let Some(bytes) = part_chunk(session, uid, &part.section, offset, count).await.map_err(|_| PartError::Connection)?
+             else { return Err(PartError::Missing); };
+        if bytes.is_empty() { return Err(PartError::Missing); }
         offset += bytes.len() as u32;
         let len = if part.encoding == "base64" {
             pending.extend(bytes.into_iter().filter(|byte| !byte.is_ascii_whitespace()));
@@ -429,25 +446,29 @@ async fn download_selected_part<T: crate::session::ImapTransport>(
         let decoded = crate::mime::decode_transfer(&part.encoding, &pending);
         pending = rest;
         size = size.saturating_add(decoded.len() as u64);
-        if size > limit { return Err("büyük"); }
-        file.write_all(&decoded).await.map_err(|_| "dosya")?;
+        if size > limit { return Err(PartError::TooLarge); }
+        file.write_all(&decoded).await.map_err(|_| PartError::File)?;
     }
-    file.seek(std::io::SeekFrom::Start(0)).await.map_err(|_| "dosya")?;
+    file.seek(std::io::SeekFrom::Start(0)).await.map_err(|_| PartError::File)?;
     Ok((file, size))
 }
 
 pub async fn move_ready(mail: &Box, root: &std::path::Path) -> Result<usize, String> {
-    let rows = mail.ready_bodies().await?;
-    let moved = crate::store::Store::open(root).move_bodies(&rows)?;
-    for (account, folder, validity, uid) in &moved {
-        mail.clear_body(account, folder, *validity, *uid).await?;
+    let store = crate::store::Store::open(root);
+    let mut moved = 0;
+    for row in mail.ready_bodies().await? {
+        if mail.move_ready_body(&store, &row).await? {
+            moved += 1;
+        }
     }
-    Ok(moved.len())
+    Ok(moved)
 }
 
 pub async fn read_text(mail: &Box, root: &std::path::Path, account: &str, folder: &str, validity: i64, uid: i64) -> Result<String, String> {
-    if let Some(text) = mail.body(account, folder, validity, uid).await? {
-        if !text.is_empty() && readable(&text) { return Ok(text); }
+    if let Some((text, state)) = mail.stored_body(account, folder, validity, uid).await?
+        && readable_body(state, &text)
+    {
+        return Ok(text);
     }
     crate::store::Store::open(root).read_body(account, folder, &validity.to_string(), &uid.to_string())?.ok_or("gövde yok".to_string())
 }
@@ -457,20 +478,22 @@ pub async fn body_text(store: &Box, host: &str, port: u16, user: &str, pass: &st
 }
 
 pub async fn body_folder(store: &Box, host: &str, port: u16, user: &str, pass: &str, account: &str, folder: &str, uid: u32) -> Result<String, String> {
-    if let Ok(Some(text)) = store.body_of(account, folder, i64::from(uid)).await {
-        if !text.is_empty() && readable(&text) { return Ok(text); }
+    if let Ok(Some((text, state))) = store.visible_body(account, folder, i64::from(uid)).await
+        && readable_body(state, &text)
+    {
+        return Ok(text);
     }
-    if folder != "INBOX" {
-        if let Ok(Some(text)) = store.body_of(account, "INBOX", i64::from(uid)).await {
-            if !text.is_empty() && readable(&text) {
-                if let Ok(validity) = store.validity_of(account, folder, i64::from(uid)).await {
-                    let _ = store.body_ready(account, folder, validity, i64::from(uid), &text).await;
-                }
-                return Ok(text);
-            }
+    if folder != "INBOX"
+        && let Ok(Some((text, state))) = store.visible_body(account, "INBOX", i64::from(uid)).await
+        && readable_body(state, &text)
+    {
+        if let Ok(validity) = store.validity_of(account, folder, i64::from(uid)).await {
+            let _ = store.body_ready(account, folder, validity, i64::from(uid), &text).await;
         }
+        return Ok(text);
     }
     let text = Session::new(account).body(host, port, user, pass, uid).await?;
+    if text.is_empty() { return Err("gövde yok".into()); }
     let mut validity = store.validity_of(account, folder, i64::from(uid)).await.ok();
     if validity.is_none() && folder != "INBOX" {
         validity = store.validity_of(account, "INBOX", i64::from(uid)).await.ok();
@@ -488,16 +511,16 @@ pub async fn store_flag(host: &str, port: u16, user: &str, pass: &str, book: &cr
     let result = async {
         let mut lines = open(host, port, user, pass).await?;
         select_for_write(&mut lines, folder).await?;
-        store_flag_on(&mut lines, book, account, folder, validity, uid, flag, ekle).await
+        write_flag(&mut lines, book, account, folder, validity, uid, flag, ekle).await
     }.await;
-    if result.as_ref().is_err_and(|error| error != "bayrak reddedildi") {
+    if matches!(&result, Err(error) if !matches!(error, ImapError::FlagRejected)) {
         book.queue_flag(account, folder, validity, uid, flag, ekle).await?;
         crate::schedule::poke(account);
     }
-    result
+    result.map_err(String::from)
 }
 
-/// Kaynak klasörü seçilmiş IMAP soketinde bayrağı yazar.
+/// Writes the flag on the selected IMAP socket of the source folder.
 pub async fn store_flag_on<S: ImapWrite>(
     lines: &mut S,
     book: &crate::sync::Book,
@@ -508,13 +531,20 @@ pub async fn store_flag_on<S: ImapWrite>(
     flag: crate::sync::Flag,
     ekle: bool,
 ) -> Result<(), String> {
+    write_flag(lines, book, account, folder, validity, uid, flag, ekle).await.map_err(String::from)
+}
+
+pub(crate) async fn write_flag<S: ImapWrite>(
+    lines: &mut S, book: &crate::sync::Book, account: &str, folder: &str, validity: i64, uid: i64,
+    flag: crate::sync::Flag, ekle: bool,
+) -> Result<(), ImapError> {
     let name = match flag { crate::sync::Flag::Seen => "\\Seen", crate::sync::Flag::Flagged => "\\Flagged" };
     let sign = if ekle { "+" } else { "-" };
     let command = format!("UID STORE {uid} {sign}FLAGS ({name})");
     let accepted = lines.write_command("b1", &command, "bayrak yazılamadı").await?;
     book.finish_flags(account, folder, validity, &[uid], flag, ekle, accepted).await?;
     if !accepted {
-        return Err("bayrak reddedildi".to_string());
+        return Err(ImapError::FlagRejected);
     }
     Ok(())
 }
@@ -553,7 +583,7 @@ pub async fn remove_mail(host: &str, port: u16, user: &str, pass: &str, store: &
     remove_on(&mut lines, store, account, folder, validity, uid).await
 }
 
-/// Kaynak klasörü seçilmiş IMAP soketinde yalnız verilen UID'yi siler.
+/// Deletes only the given UID on the selected IMAP socket of the source folder.
 pub async fn remove_on<S: ImapWrite>(
     lines: &mut S,
     store: &Box,
@@ -562,28 +592,34 @@ pub async fn remove_on<S: ImapWrite>(
     validity: i64,
     uid: i64,
 ) -> Result<(), String> {
+    delete_selected(lines, store, account, folder, validity, uid).await.map_err(String::from)
+}
+
+pub(crate) async fn delete_selected<S: ImapWrite>(
+    lines: &mut S, store: &Box, account: &str, folder: &str, validity: i64, uid: i64,
+) -> Result<(), ImapError> {
     let mark = format!("UID STORE {uid} +FLAGS (\\Deleted)");
     if !lines.write_command("b1", &mark, "silinemedi").await? {
-        return Err("silme reddedildi".to_string());
+        return Err(ImapError::DeleteRejected);
     }
     let expunge = format!("UID EXPUNGE {uid}");
     if !lines.write_command("b2", &expunge, "silinemedi").await? {
-        return Err("silme reddedildi".to_string());
+        return Err(ImapError::DeleteRejected);
     }
-    store.drop_uid(account, folder, validity, uid).await
+    store.drop_uid(account, folder, validity, uid).await.map_err(Into::into)
 }
 
 pub async fn move_mail(host: &str, port: u16, user: &str, pass: &str, store: &Box, account: &str, folder: &str, validity: i64, uid: i64, target: &str, _target_validity: i64) -> Result<(), String> {
     let login = Login { host: host.into(), port, security: Security::imap(port), user: user.into(), password: pass.into(), oauth: None };
-    move_with_login(&login, store, account, folder, validity, uid, target).await
+    move_with_login(&login, store, account, folder, validity, uid, target).await.map_err(String::from)
 }
 
-pub(crate) async fn move_with_login(login: &Login, store: &Box, account: &str, folder: &str, validity: i64, uid: i64, target: &str) -> Result<(), String> {
+pub(crate) async fn move_with_login(login: &Login, store: &Box, account: &str, folder: &str, validity: i64, uid: i64, target: &str) -> Result<(), ImapError> {
     let mut session = crate::session::connect_login(login).await?;
     let source = timeout(wait(), session.select(crate::session::encode_utf7(folder))).await
         .map_err(|_| "klasör seçimi zaman aşımı".to_string())?.map_err(|_| "klasör seçilemedi".to_string())?;
     if source.uid_validity.map(i64::from) != Some(validity) {
-        return Err("kaynak klasör geçerliliği değişti".into());
+        return Err(ImapError::ValidityChanged);
     }
     let destination = SelectedWriter(&mut session).move_receipt(uid, target).await?;
     store.finish_move(account, folder, validity, uid, target, destination, None).await?;
@@ -593,17 +629,30 @@ pub(crate) async fn move_with_login(login: &Login, store: &Box, account: &str, f
     Ok(())
 }
 
-pub async fn refresh_login_folder(login: &Login, store: &Box, account: &str, folder: &str) -> Result<(i64, u32), String> {
-    let mut session = crate::session::connect_login(login).await?;
+pub async fn refresh_login_folder(
+    login: &Login,
+    store: &Box,
+    account: &str,
+    folder: &str,
+    language: Language,
+) -> Result<(i64, u32), &'static str> {
+    let mut session = crate::session::connect_login(login).await
+        .map_err(|error| crate::session::imap_issue(&error).message(language))?;
     let selected = timeout(wait(), session.examine(crate::session::encode_utf7(folder))).await
-        .map_err(|_| "klasör seçimi zaman aşımı")?.map_err(|_| "klasör seçilemedi")?;
-    let validity = selected.uid_validity.map(i64::from).ok_or("uidvalidity yok")?;
-    let progress = pull_selected(&mut session, store, account, folder, validity).await?;
+        .map_err(|_| language.ui("operator-refresh-folder-timeout"))?
+        .map_err(|_| language.ui("operator-refresh-folder-rejected"))?;
+    let validity = selected.uid_validity.map(i64::from)
+        .ok_or(language.ui("operator-refresh-folder-identity"))?;
+    let progress = pull_selected(&mut session, store, account, folder, validity).await
+        .map_err(|_| language.ui("operator-refresh-headers"))?;
     let mut bodies = 0;
-    for uid in store.pending(account, folder, validity).await? {
+    let store_error = language.ui("operator-refresh-store");
+    for uid in store.pending(account, folder, validity).await.map_err(|_| store_error)? {
         match body_selected(&mut session, uid).await {
             Ok(Some(body)) => {
-                if store.body_with_parts(account, folder, validity, uid, &body.html, &body.parts).await? > 0 {
+                if store.body_with_parts(account, folder, validity, uid, &body.html, body.state, &body.parts).await
+                    .map_err(|_| store_error)? > 0
+                {
                     bodies += 1;
                 }
             }
@@ -614,7 +663,7 @@ pub async fn refresh_login_folder(login: &Login, store: &Box, account: &str, fol
     Ok((progress.stored, bodies))
 }
 
-/// Kaynak klasörü seçilmiş IMAP soketinde mektubu hedefe taşır.
+/// Moves the message to the target on the selected IMAP socket of the source folder.
 pub async fn move_on<S: ImapWrite>(
     lines: &mut S,
     store: &Box,
@@ -627,7 +676,7 @@ pub async fn move_on<S: ImapWrite>(
 ) -> Result<(), String> {
     let command = format!("UID MOVE {uid} {}", crate::session::mailbox_name(target));
     if !lines.write_command("b1", &command, "tasinamadi").await? {
-        return Err("taşıma reddedildi".to_string());
+        return Err(ImapError::MoveRejected.into());
     }
     store.move_uid(account, folder, validity, uid, target, target_validity).await
 }
@@ -640,7 +689,7 @@ pub(crate) async fn move_queued_on<T: crate::session::ImapTransport>(
     validity: i64,
     uid: i64,
     target: &str,
-) -> Result<bool, String> {
+) -> Result<bool, ImapError> {
     let destination = writer.move_receipt(uid, target).await?;
     let operation = format!("move:{target}");
     store.finish_move(account, folder, validity, uid, target, destination, Some(&operation)).await?;
@@ -678,7 +727,8 @@ pub(crate) fn wait() -> Duration {
     Duration::from_secs(secs)
 }
 
-fn readable(text: &str) -> bool {
+fn readable_body(state: Option<BodyState>, text: &str) -> bool {
+    if text.is_empty() || BodyState::resolve(state, text) != Some(BodyState::Content) { return false; }
     let head: String = text.chars().take(400).collect();
     !head.contains("=?") && !head.contains("Content-Type:") && !head.contains("content-type:")
 }
@@ -735,7 +785,7 @@ async fn select_for_write(lines: &mut tokio::io::BufReader<TcpStream>, folder: &
     Ok(())
 }
 
-/// Komutların seçilmiş IMAP bağlantısında yürütülmesini sağlar.
+/// Lets commands run on the selected IMAP connection.
 pub trait ImapWrite {
     fn write_command<'a>(&'a mut self, tag: &'a str, command: &'a str, write_error: &'a str)
         -> impl Future<Output = Result<bool, String>> + Send + 'a;
@@ -809,17 +859,17 @@ impl<T: crate::session::ImapTransport> SelectedWriter<'_, T> {
         }
     }
 
-    async fn move_receipt(&mut self, uid: i64, target: &str) -> Result<Option<(i64, i64)>, String> {
+    async fn move_receipt(&mut self, uid: i64, target: &str) -> Result<Option<(i64, i64)>, ImapError> {
         let command = format!("UID MOVE {uid} {}", crate::session::mailbox_name(target));
         let (accepted, copied) = self.command_reply("b1", &command, "taşınamadı").await?;
-        if !accepted { return Err("taşıma reddedildi".to_string()); }
+        if !accepted { return Err(ImapError::MoveRejected); }
         Ok(copied.filter(|copy| i64::from(copy.source) == uid)
             .map(|copy| (i64::from(copy.validity), i64::from(copy.target))))
     }
 
     async fn command_reply(&mut self, tag: &str, command: &str, write_error: &str) -> Result<(bool, Option<CopyReceipt>), String> {
         timeout(wait(), async {
-            // Çekiş, IDLE ve yazma aynı IMAP ayrıştırıcısının tamponunu kullanır.
+            // Fetch, IDLE and writes share the same IMAP parser buffer.
             self.0.run_command_untagged(format!("{tag} {command}")).await
                 .map_err(|_| write_error.to_string())?;
             let mut copied = None;

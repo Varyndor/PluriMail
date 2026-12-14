@@ -1,6 +1,7 @@
 // Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır.
 
 use tracing_subscriber::EnvFilter;
+use crate::locale::{Language, operator_language};
 
 pub fn line(account: &str, work: &str, result: &str, millis: u64) -> String {
     let forbidden = ["parola", "token", "anahtar", "çerez", "gövde", "konu", "kimden", "kime"];
@@ -15,12 +16,16 @@ pub fn line(account: &str, work: &str, result: &str, millis: u64) -> String {
 }
 
 pub fn count(states: &[(&str, &str)], used: u64, total: u64) -> Result<String, String> {
+    count_in(states, used, total, operator_language())
+}
+
+pub fn count_in(states: &[(&str, &str)], used: u64, total: u64, language: Language) -> Result<String, String> {
     let mut bagli = 0;
     let mut kopuk = 0;
     let mut hatali = 0;
     let mut doluyor = 0;
     for (address, status) in states {
-        if address.contains('@') { return Err("adres sayaçta".to_string()); }
+        if address.contains('@') { return Err(language.ui("operator-pulse-private").into()); }
         match *status {
             "bagli" => bagli += 1,
             "kopuk" => kopuk += 1,
@@ -29,13 +34,13 @@ pub fn count(states: &[(&str, &str)], used: u64, total: u64) -> Result<String, S
             _ => {}
         }
     }
-    if total == 0 { return Err("disk yok".to_string()); }
-    let line = format!("sayaç bağlı={bagli} kopuk={kopuk} hatalı={hatali} doluyor={doluyor} disk={used}/{total}");
+    if total == 0 { return Err(language.ui("operator-pulse-disk").into()); }
+    let line = format!("event=mail_pulse bağlı={bagli} kopuk={kopuk} hatalı={hatali} doluyor={doluyor} disk={used}/{total}");
     let lower = line.to_ascii_lowercase();
     for word in ["@", "password", "parola", "çerez", "gövde"] {
-        if lower.contains(word) { return Err("sayaç sır bastı".to_string()); }
+        if lower.contains(word) { return Err(language.ui("operator-pulse-private").into()); }
     }
-    Ok(line)
+    Ok(format!("{line} {}", language.ui("operator-pulse")))
 }
 
 pub async fn pulse(url: &str, root: &std::path::Path) -> Result<String, String> {
@@ -43,13 +48,17 @@ pub async fn pulse(url: &str, root: &std::path::Path) -> Result<String, String> 
 }
 
 pub async fn pulse_with(setup: &crate::setup::Setup) -> Result<String, String> {
-    let book = setup.book().await.map_err(|_| "sayaç yok".to_string())?;
-    let rows = book.states().await.map_err(|_| "sayaç yok".to_string())?;
+    pulse_with_in(setup, operator_language()).await
+}
+
+pub(crate) async fn pulse_with_in(setup: &crate::setup::Setup, language: Language) -> Result<String, String> {
+    let book = setup.book().await.map_err(|_| language.ui("operator-pulse-status"))?;
+    let rows = book.states().await.map_err(|_| language.ui("operator-pulse-status"))?;
     let states = rows.iter().map(|(_address, status)| ("hesap", status.as_str())).collect::<Vec<_>>();
     let root = setup.root().to_path_buf();
     let (used, total) = tokio::task::spawn_blocking(move || disk(&root)).await
-        .map_err(|_| "disk okunamadı".to_string())??;
-    count(&states, used, total)
+        .ok().and_then(Result::ok).ok_or(language.ui("operator-pulse-disk"))?;
+    count_in(&states, used, total, language)
 }
 
 pub fn disk(root: &std::path::Path) -> Result<(u64, u64), String> {

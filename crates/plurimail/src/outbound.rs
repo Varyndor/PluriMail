@@ -44,7 +44,7 @@ impl Queue {
         crate::backup::protect_files(&mut guard).await?;
         sqlx::query(
             "insert into outbound (id, account, message_id, path, status, sender_address)
-             values ($1, $2, $3, $4, 'hazirlaniyor', $5)",
+             values ($1, $2, $3, $4, 'preparing', $5)",
         ).bind(&id).bind(account).bind(&message_id)
             .bind(path.to_string_lossy().replace('\\', "/")).bind(identity)
             .execute(&self.pool).await.map_err(|_| "kuyruk satırı yazılamadı".to_string())?;
@@ -57,10 +57,10 @@ impl Queue {
         let result = tokio::task::spawn_blocking(move || write_message(&path, &message)).await
             .map_err(|_| "mektup yazımı tamamlanamadı".to_string())?;
         if let Err(error) = result {
-            self.set_status(&id, "hazirlaniyor", "hata").await?;
+            self.set_status(&id, "preparing", "failed").await?;
             return Err(error);
         }
-        self.set_status(&id, "hazirlaniyor", "kuyrukta").await?;
+        self.set_status(&id, "preparing", "queued").await?;
         guard.commit().await.map_err(|_| "kuyruk yazılamadı".to_string())?;
         Ok(id)
     }
@@ -89,7 +89,7 @@ impl Queue {
 
     async fn run_due(&self, setup: &Setup, stop: &tokio::sync::watch::Receiver<bool>) -> Result<(), String> {
         let ids: Vec<String> = sqlx::query_scalar(
-            "select id from outbound where status in ('kuyrukta','kopya_yok','verildi')
+            "select id from outbound where status in ('queued','no_copy','sending')
              and next_attempt_at <= now() and starts_with(path, $1) order by next_attempt_at, id limit 16",
         ).bind(self.prefix()).fetch_all(&self.pool).await.map_err(|_| "gönderim kuyruğu okunamadı".to_string())?;
         for id in ids {
@@ -109,18 +109,18 @@ impl Queue {
             .bind(id).fetch_one(&mut *lock).await.map_err(|_| "kuyruk kilitlenemedi".to_string())?;
         if !acquired { return Ok(()); }
         crate::backup::protect_files(&mut lock).await?;
-        sqlx::query("update outbound set status = 'belirsiz' where id = $1 and starts_with(path, $2)
-                     and status = 'verildi' and next_attempt_at <= now()")
+        sqlx::query("update outbound set status = 'uncertain' where id = $1 and starts_with(path, $2)
+                     and status = 'sending' and next_attempt_at <= now()")
             .bind(id).bind(self.prefix()).execute(&self.pool).await
             .map_err(|_| "gönderim durumu kurtarılamadı".to_string())?;
         let row: Option<(String, String, String, String, Option<String>)> = sqlx::query_as(
             "update outbound set next_attempt_at = now() + interval '1 minute'
-             where id = $1 and starts_with(path, $2) and status in ('kuyrukta','kopya_yok') and next_attempt_at <= now()
+             where id = $1 and starts_with(path, $2) and status in ('queued','no_copy') and next_attempt_at <= now()
              returning account, message_id, path, status, sender_address",
         ).bind(id).bind(self.prefix()).fetch_optional(&self.pool).await.map_err(|_| "kuyruk okunamadı".to_string())?;
         let Some((account, message_id, path, status, identity)) = row else { return Ok(()) };
         let book = setup.book().await?;
-        if status == "kuyrukta" {
+        if status == "queued" {
             let smtp = match identity.as_deref() {
                 Some(address) => book.sender_smtp(&account, address).await?,
                 None => book.smtp_login(&account).await?,
@@ -130,12 +130,12 @@ impl Queue {
                 && smtp.user.eq_ignore_ascii_case(&account);
             let credential = if smtp.oauth.is_some() { Some(book.secret(&account).await?) } else { None };
             let result = self.deliver(id, &smtp, send_wait(), provider_saves_copy, identity.as_deref()).await;
-            if result.as_ref().is_err_and(|error| error == crate::accounts::OAUTH_RECONNECT_REQUIRED)
+            if matches!(&result, Err(crate::accounts::OAuthError::ReconnectRequired))
                 && let Some(credential) = credential {
                 let current: Option<String> = sqlx::query_scalar("select secret from account where address = $1 for update")
                     .bind(&account).fetch_optional(&mut *lock).await.map_err(|_| "gönderim hesabı okunamadı")?;
                 if current.as_deref() == Some(credential.as_str()) {
-                    sqlx::query("update outbound set status = 'izin_gerekli' where id = $1 and status = 'kuyrukta'")
+                    sqlx::query("update outbound set status = 'consent_required' where id = $1 and status = 'queued'")
                         .bind(id).execute(&mut *lock).await.map_err(|_| "gönderim izni kaydedilemedi")?;
                 }
                 return lock.commit().await.map_err(|_| "gönderim izni kaydedilemedi".into());
@@ -150,12 +150,12 @@ impl Queue {
         let Some(imap) = book.imap_login(&account).await? else { return Ok(()) };
         let raw = read_message(path).await?;
         if wire_id(&raw) != Some(message_id.as_str()) {
-            self.set_status(id, "kopya_yok", "kopya_inceleme").await?;
+            self.set_status(id, "no_copy", "copy_review").await?;
             return Ok(());
         }
         let tries: i32 = sqlx::query_scalar(
             "update outbound set tries = least(tries, 599) + 1, next_attempt_at = now() + make_interval(secs => least(600, 5 * (least(tries,119) + 1)))
-             where id = $1 and status = 'kopya_yok' returning tries",
+             where id = $1 and status = 'no_copy' returning tries",
         ).bind(id).fetch_one(&self.pool).await.map_err(|_| "kopya kuyruğu yazılamadı".to_string())?;
         crate::session::append_message(&imap, &folder, &strip_bcc(&raw), Some((&message_id, tries > 1))).await?;
         self.copied(id).await?;
@@ -169,8 +169,8 @@ impl Queue {
 
     async fn claim(&self, id: &str) -> Result<Option<String>, String> {
         let path: Option<String> = sqlx::query_scalar(
-            "update outbound set status = 'verildi'
-             where id = $1 and starts_with(path, $2) and status = 'kuyrukta' returning path",
+            "update outbound set status = 'sending'
+             where id = $1 and starts_with(path, $2) and status = 'queued' returning path",
         )
         .bind(id)
         .bind(self.prefix())
@@ -190,7 +190,7 @@ impl Queue {
     }
 
     pub async fn send(&self, id: &str, host: &str, port: u16) -> Result<(), String> {
-        if self.status(id).await? == "kabul" {
+        if self.status(id).await? == "accepted" {
             return Ok(());
         }
         let Some(body) = self.claim(id).await? else {
@@ -212,15 +212,15 @@ impl Queue {
 
     pub async fn send_as_with_timeout(&self, id: &str, host: &str, port: u16, user: &str, pass: &str, wait: std::time::Duration) -> Result<(), String> {
         let login = Login { host: host.into(), port, security: Security::smtp(port), user: user.into(), password: pass.into(), oauth: None };
-        self.deliver(id, &login, wait, true, None).await
+        self.deliver(id, &login, wait, true, None).await.map_err(String::from)
     }
 
-    async fn deliver(&self, id: &str, login: &Login, wait: std::time::Duration, copied: bool, expected_sender: Option<&str>) -> Result<(), String> {
+    async fn deliver(&self, id: &str, login: &Login, wait: std::time::Duration, copied: bool, expected_sender: Option<&str>) -> Result<(), crate::accounts::OAuthError> {
         if login.user.is_empty() {
             self.fail(id).await?;
-            return Err("kimlik yok".to_string());
+            return Err("kimlik yok".into());
         }
-        if self.status(id).await? == "kabul" {
+        if self.status(id).await? == "accepted" {
             return Ok(());
         }
         let token = login.oauth_token().await?;
@@ -233,29 +233,29 @@ impl Queue {
         }
         let result = tokio::time::timeout(wait, smtp_send(login, &body, token.as_deref())).await;
         match result {
-            Ok(Ok(())) => self.accepted(id, copied).await,
+            Ok(Ok(())) => self.accepted(id, copied).await.map_err(Into::into),
             Ok(Err(SmtpFailure::Rejected)) => {
                 self.rejected(id).await?;
-                Err("Gönderilemedi.".to_string())
+                Err("Gönderilemedi.".into())
             }
             Ok(Err(SmtpFailure::Unconfirmed)) | Err(_) => {
-                self.set_status(id, "verildi", "belirsiz").await?;
-                Err("teslim doğrulanamadı".to_string())
+                self.set_status(id, "sending", "uncertain").await?;
+                Err("teslim doğrulanamadı".into())
             }
         }
     }
 
     pub async fn accepted(&self, id: &str, copied: bool) -> Result<(), String> {
-        let status = if copied { "kabul" } else { "kopya_yok" };
-        self.set_status(id, "verildi", status).await
+        let status = if copied { "accepted" } else { "no_copy" };
+        self.set_status(id, "sending", status).await
     }
 
     pub(crate) async fn copied(&self, id: &str) -> Result<(), String> {
-        self.set_status(id, "kopya_yok", "kabul").await
+        self.set_status(id, "no_copy", "accepted").await
     }
 
     pub async fn rejected(&self, id: &str) -> Result<(), String> {
-        sqlx::query("update outbound set status = 'hata' where id = $1 and status in ('kuyrukta', 'verildi') and starts_with(path, $2)")
+        sqlx::query("update outbound set status = 'failed' where id = $1 and status in ('queued', 'sending') and starts_with(path, $2)")
             .bind(id)
             .bind(self.prefix())
             .execute(&self.pool)
@@ -265,7 +265,7 @@ impl Queue {
     }
 
     async fn fail(&self, id: &str) -> Result<(), String> {
-        sqlx::query("update outbound set status = 'hata' where id = $1 and status = 'kuyrukta' and starts_with(path, $2)")
+        sqlx::query("update outbound set status = 'failed' where id = $1 and status = 'queued' and starts_with(path, $2)")
             .bind(id)
             .bind(self.prefix())
             .execute(&self.pool)
@@ -280,7 +280,7 @@ impl Queue {
                 .bind(&id).fetch_optional(&self.pool).await.map_err(|_| "kuyruk okunamadı".to_string())?;
             let Some((path,)) = row else { continue };
             if !std::path::Path::new(&path).is_file() {
-                sqlx::query("update outbound set status = 'hata' where id = $1")
+                sqlx::query("update outbound set status = 'failed' where id = $1")
                     .bind(&id).execute(&self.pool).await.map_err(|_| "kuyruk yazılamadı".to_string())?;
                 continue;
             }
@@ -290,24 +290,24 @@ impl Queue {
     }
 
     pub async fn mark_given(&self, id: &str) -> Result<(), String> {
-        self.set_status(id, "kuyrukta", "verildi").await
+        self.set_status(id, "queued", "sending").await
     }
 
     pub async fn recover(&self) -> Result<(), String> {
         let mut guard = self.pool.begin().await.map_err(|_| "kuyruk açılamadı".to_string())?;
         crate::backup::lock_files(&mut guard).await?;
         let preparing: Vec<(String, String)> = sqlx::query_as(
-            "select id, path from outbound where status = 'hazirlaniyor' and starts_with(path, $1)",
+            "select id, path from outbound where status = 'preparing' and starts_with(path, $1)",
         ).bind(self.prefix()).fetch_all(&self.pool).await.map_err(|_| "yarım kuyruk okunamadı".to_string())?;
         for (id, path) in preparing {
             let path = PathBuf::from(path);
-            let status = if path.is_file() { "kuyrukta" } else { "hata" };
-            self.set_status(&id, "hazirlaniyor", status).await?;
+            let status = if path.is_file() { "queued" } else { "failed" };
+            self.set_status(&id, "preparing", status).await?;
             std::fs::remove_file(path.with_extension("partial")).ok();
         }
-        sqlx::query("update outbound set status = 'belirsiz' where status = 'verildi' and starts_with(path, $1)")
+        sqlx::query("update outbound set status = 'uncertain' where status = 'sending' and starts_with(path, $1)")
             .bind(self.prefix()).execute(&self.pool).await.map_err(|_| "kuyruk yazılamadı".to_string())?;
-        sqlx::query("update outbound set next_attempt_at = now() where status in ('kuyrukta','kopya_yok') and starts_with(path, $1)")
+        sqlx::query("update outbound set next_attempt_at = now() where status in ('queued','no_copy') and starts_with(path, $1)")
             .bind(self.prefix()).execute(&self.pool).await.map_err(|_| "kuyruk yazılamadı".to_string())?;
         guard.commit().await.map_err(|_| "kuyruk kurtarılamadı".into())
     }
@@ -327,11 +327,11 @@ impl Queue {
     }
 
     pub async fn due(&self) -> Result<Vec<String>, String> {
-        self.list("kuyrukta").await
+        self.list("queued").await
     }
 
     pub async fn copy_due(&self) -> Result<Vec<String>, String> {
-        self.list("kopya_yok").await
+        self.list("no_copy").await
     }
 
     async fn set_status(&self, id: &str, from: &str, to: &str) -> Result<(), String> {

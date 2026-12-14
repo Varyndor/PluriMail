@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Bu dosyaya uygulanan AGPL-3.0 ek koşulları depo kökündeki NOTICE.md dosyasındadır. -->
-<html lang="tr">
+<html lang="{{lang}}" dir="{{dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,69 +14,73 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: #e9f0f7; font: 15.5px/1.55 Inter, "Segoe UI", system-ui, sans-serif; }
-header.paket-ust { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; padding: .75rem 1.15rem; background: #0130ac; color: #fff; }
-.paket-ust img { display: block; width: 10rem; max-width: 100%; height: auto; }
-.paket-ust h1 { margin: 0; font-size: 1.15rem; }
-.paket-durum { margin: 0; padding: .65rem 1rem; color: #0130ac; background: #e1f7fc; }
-.paket-durum:empty { display: none; }
-.paket-onayi { width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem 1.4rem; border: 1px solid var(--border); border-radius: 18px; color: var(--ink); background: var(--paper); box-shadow: 0 24px 64px rgba(30, 65, 110, .22); }
-.paket-onayi::backdrop { background: rgba(23, 43, 69, .42); }
-.paket-onayi h2 { margin: 0 0 .55rem; font-size: 1.28rem; }
-.paket-onay-araclari { display: flex; flex-wrap: wrap; gap: .45rem; }
-.paket-onayi .tehlike { color: #a62c24; border-color: #dca6a2; }
-.paket-onayi .tehlike:hover { color: #8d231b; background: #fff0ef; border-color: #a62c24; }
-.ekran { min-height: calc(100dvh - 4.3rem); display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(26rem, 34rem) minmax(0, 1fr); }
-.ekran > * { min-width: 0; padding: .9rem; }
-.ekran h2 { margin: 0 0 .55rem; font-size: 1.15rem; }
-.ekran nav { color: #fff; background: linear-gradient(155deg, #0130ac, #015df4); }
-.ekran ul { margin: 0 0 1rem; padding: 0; list-style: none; }
-.ekran nav a, .paket-liste a { display: block; padding: .48rem .55rem; border-radius: 8px; color: inherit; overflow-wrap: anywhere; text-decoration: none; }
-.ekran nav a:hover, .ekran nav a[aria-current] { background: rgba(0, 22, 95, .32); box-shadow: inset 3px 0 var(--cyan); }
-.paket-liste { background: var(--panel); border-right: 1px solid var(--border); }
-.paket-liste li + li { border-top: 1px solid #c9d8e8; }
-.paket-liste a:hover, .paket-liste a[aria-current] { background: #e1eeff; box-shadow: inset 3px 0 var(--primary); }
-.paket-liste .from { font-weight: 650; }
-.paket-liste .when { margin-inline-start: .4rem; color: var(--ink-soft); font-size: .78rem; }
-.paket-liste .subject { display: block; }
-.paket-satir-hesap { display: block; color: var(--ink-soft); font-size: .8rem; }
-.ekran article { background: var(--paper); }
-.paket-konu { display: flow-root; margin: -.9rem -.9rem 0; padding: .9rem; background: #eaf2fc; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.paket-meta { color: var(--ink-soft); }
-.paket-ekler { display: grid; gap: .45rem; padding-top: .55rem; border-top: 1px solid var(--border); font-size: .85rem; }
-.paket-ekler ul { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0; }
-.paket-ekler li { max-width: 100%; }
-.paket-ekler a { display: flex; gap: .5rem; padding: .43rem .65rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); text-decoration: none; }
-.paket-ekler a::before { content: ""; flex: none; align-self: center; width: .67rem; height: .86rem; border: 2px solid var(--primary); border-radius: 2px; }
-.paket-ekler a:hover { background: #eaf3ff; }
-.paket-ekler a span { color: #0149c4; }
-.paket-araclari { display: flex; flex-wrap: wrap; gap: .45rem; margin: .7rem 0 1.2rem; }
-.paket-araclari form { display: flex; flex-wrap: wrap; gap: .4rem; }
-.mektup { overflow: auto; font-size: 1rem; line-height: 1.65; overflow-wrap: anywhere; }
-.mektup.duz { max-width: 72ch; white-space: pre-wrap; }
-.mektup img { max-width: 100% !important; height: auto !important; }
-.mektup pre { white-space: pre-wrap; }
-.paket-hesap { display: grid; gap: .55rem; padding: .75rem .65rem; border: 1px solid rgba(255,255,255,.5); border-radius: var(--radius-control); }
-.ekran label { display: grid; gap: .22rem; margin-block: .3rem; font-size: .86rem; }
-.ekran input, .ekran textarea { width: 100%; min-width: 0; padding: .5rem .65rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); font: inherit; }
-.paket-araclari input { width: min(100%, 11rem); }
-.dugme, .ekran button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
-.dugme:hover, .ekran button:hover { background: #eaf3ff; border-color: var(--primary); }
-.ekran button[type="submit"]:not(.dugme) { color: #fff; background: var(--primary); border-color: var(--primary-hover); }
-.ekran button[type="submit"]:not(.dugme):hover { background: var(--primary-hover); }
-.ekran button[aria-pressed="true"] { color: #0130ac; background: #e1eeff; border-color: var(--primary); }
+header.mail-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; padding: .75rem 1.15rem; background: #0130ac; color: #fff; }
+.mail-header img { display: block; width: 10rem; max-width: 100%; height: auto; }
+.mail-header h1 { margin: 0; font-size: 1.15rem; }
+.mail-status { margin: 0; padding: .65rem 1rem; color: #0130ac; background: #e1f7fc; }
+.mail-status:empty { display: none; }
+.mail-confirm { width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem 1.4rem; border: 1px solid var(--border); border-radius: 18px; color: var(--ink); background: var(--paper); box-shadow: 0 24px 64px rgba(30, 65, 110, .22); }
+.mail-confirm::backdrop { background: rgba(23, 43, 69, .42); }
+.mail-confirm h2 { margin: 0 0 .55rem; font-size: 1.28rem; }
+.mail-confirm-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.mail-confirm .danger { color: #a62c24; border-color: #dca6a2; }
+.mail-confirm .danger:hover { color: #8d231b; background: #fff0ef; border-color: #a62c24; }
+.screen { min-height: calc(100dvh - 4.3rem); display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(26rem, 34rem) minmax(0, 1fr); }
+.screen > * { min-width: 0; padding: .9rem; }
+.screen h2 { margin: 0 0 .55rem; font-size: 1.15rem; }
+.screen nav { color: #fff; background: linear-gradient(155deg, #0130ac, #015df4); }
+.screen ul { margin: 0 0 1rem; padding: 0; list-style: none; }
+.screen nav a, .mail-list a { display: block; padding: .48rem .55rem; border-radius: 8px; color: inherit; overflow-wrap: anywhere; text-decoration: none; }
+.screen nav a:hover, .screen nav a[aria-current] { background: rgba(0, 22, 95, .32); box-shadow: inset 3px 0 var(--cyan); }
+.mail-list { background: var(--panel); border-inline-end: 1px solid var(--border); }
+.mail-list li + li { border-top: 1px solid #c9d8e8; }
+.mail-list a:hover, .mail-list a[aria-current] { background: #e1eeff; box-shadow: inset 3px 0 var(--primary); }
+.mail-list .from { font-weight: 650; }
+.mail-search { display: flex; gap: .45rem; margin-block-end: .65rem; }
+.mail-search button { flex: none; }
+.mail-list .when { margin-inline-start: .4rem; color: var(--ink-soft); font-size: .78rem; }
+.mail-list .subject { display: block; }
+.mail-row-account { display: block; color: var(--ink-soft); font-size: .8rem; }
+.screen article { background: var(--paper); }
+.mail-subject { display: flow-root; margin: -.9rem -.9rem 0; padding: .9rem; background: #eaf2fc; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.mail-meta { color: var(--ink-soft); }
+.mail-attachments { display: grid; gap: .45rem; padding-top: .55rem; border-top: 1px solid var(--border); font-size: .85rem; }
+.mail-attachments ul { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0; }
+.mail-attachments li { max-width: 100%; }
+.mail-attachments a { display: flex; gap: .5rem; padding: .43rem .65rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); text-decoration: none; }
+.mail-attachments a::before { content: ""; flex: none; align-self: center; width: .67rem; height: .86rem; border: 2px solid var(--primary); border-radius: 2px; }
+.mail-attachments a:hover { background: #eaf3ff; }
+.mail-attachments a span { color: #0149c4; }
+.mail-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin: .7rem 0 1.2rem; }
+.mail-actions form { display: flex; flex-wrap: wrap; gap: .4rem; max-inline-size: 100%; }
+.mail-actions select { max-inline-size: 100%; min-inline-size: 0; }
+.message { overflow: auto; font-size: 1rem; line-height: 1.65; overflow-wrap: anywhere; }
+.message.plain { max-width: 72ch; white-space: pre-wrap; }
+.message img { max-width: 100% !important; height: auto !important; }
+.message pre { white-space: pre-wrap; }
+.mail-account { display: grid; gap: .55rem; padding: .75rem .65rem; border: 1px solid rgba(255,255,255,.5); border-radius: var(--radius-control); }
+.screen label { display: grid; gap: .22rem; margin-block: .3rem; font-size: .86rem; }
+.screen input, .screen textarea { width: 100%; min-width: 0; padding: .5rem .65rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); font: inherit; }
+.mail-actions input { width: min(100%, 11rem); }
+.button, .screen button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
+.button:hover, .screen button:hover { background: #eaf3ff; border-color: var(--primary); }
+.screen button[type="submit"]:not(.button) { color: #fff; background: var(--primary); border-color: var(--primary-hover); }
+.screen button[type="submit"]:not(.button):hover { background: var(--primary-hover); }
+.screen button[aria-pressed="true"] { color: #0130ac; background: #e1eeff; border-color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 2px; box-shadow: 0 0 0 2px var(--cyan); }
 nav :focus-visible, header :focus-visible { outline-color: var(--cyan); }
 summary { cursor: pointer; }
 .empty { color: var(--ink-soft); }
-@media (max-width: 760px) {
-  .ekran { display: flex; flex-direction: column; }
-  .ekran nav ul { display: flex; gap: .4rem; flex-wrap: wrap; }
-  .paket-hesap { max-width: 30rem; }
+@media (max-width: 900px) {
+  .screen { display: flex; flex-direction: column; }
+  .screen nav ul { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .mail-account { max-width: 30rem; }
 }
 </style>
 </head>
 <body>
-<div id="kok"></div>
+<div id="root"></div>
+{{localization}}
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
